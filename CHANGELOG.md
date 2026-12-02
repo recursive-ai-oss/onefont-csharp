@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-02
+
 - Added variable fonts. `FontFace.WithVariations(params ReadOnlySpan<FontVariation>)` (and an overload taking tag and value pairs), `WithNamedInstance(int)` / `WithNamedInstance(string)` return a face whose outlines, advances, left side bearings, metrics and shaping come from the chosen instance; `IsVariable`, `Axes` (`FontAxis`), `NamedInstances` (`FontNamedInstance`), `Variations` and `GetNormalizedCoordinates()` describe it. `FontVariation` (`Tag`, `Value`) has `Weight`, `Width`, `Italic`, `Slant` and `OpticalSize` for the CSS properties that map to registered axes. Values are clamped to the axis range, unknown tags are ignored, and a call that gives the default instance returns the same face, so existing results do not change. Read: `fvar`, `avar` (version 1 maps), `gvar` (shared and private points, intermediate regions, IUP, composite offsets, phantom points), `HVAR` (advances and bearings; phantom points without it), `MVAR`, GPOS variation indices in value records and anchors, `FeatureVariations` in GSUB and GPOS, and CFF2 outlines with `blend` and `vsindex`. Not applied: `avar` version 2, `cvar`, `VVAR`, GDEF caret variations. Details in docs/shaping.md.
 - CFF2 fonts now load (they raised `FontFormatException` before).
 - Fixed GPOS device offsets in pair positioning format 1 being read from the wrong table; they are read from the pair set (only variation-index deltas depend on them).
@@ -11,7 +13,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Added `ShapingOptions.Script`: an OpenType script tag that forces the script of the whole run (for example `arab` for a run of digits). It is used by `ShapeRun` on faces and fallback chains and by `ShapeCodePoints`; 0, the default, works the script out from the text as before.
 - Fixed Chinese language tags (`zh`, `zh-CN`, `zh-TW`, `zh-HK`, `zh-Hans`, `zh-Hant`, `zh-Bopo`): they now select the `ZHS`, `ZHT`, `ZHH` and `ZHP` language systems, so a CJK font's Chinese `locl` applies. Ideographs, kana and Hangul are now shaped under the `hani`, `kana` and `hang` script tables, which is where those language systems live.
 - Fixed Myanmar shaping to follow Microsoft's Myanmar script document: a kinzi goes directly after the base consonant instead of the front of the cluster; a kinzi with no consonant after it gets a dotted circle; medial ra goes behind the pre-base vowel (the vowel comes first); a medial consonant after a vowel sign starts a new cluster with a dotted circle; ZWJ and ZWNJ end a cluster, so a vowel after one is a cluster of its own.
-
 - Documentation: `docs/shaping.md` describes the word and sentence boundary API, and its `ShapedRun` section names `GlyphStart` (it said `FirstGlyph`). The package description mentions word and sentence boundaries. Package validation is set in one place.
 
 ## [1.4.0] - 2026-11-05
@@ -45,6 +46,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - First version. Fonts: TrueType, OpenType with CFF outlines, TrueType Collections. Shaping: GSUB and GPOS with every lookup type and flag; Arabic, Indic, Universal Shaping Engine, Thai and Lao shapers. Unicode 17: bidi levels and order (UAX #9), line break opportunities (UAX #14), grapheme boundaries (UAX #29). Font fallback chain. Glyph outlines through a sink.
 - `TextShaping.ShapeRun` returns clusters that start at offset 0 and follow each other to the end of the text, even when the shaper drops characters (a joiner before an Indic letter).
 
+[1.5.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.5.0
 [1.4.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.4.0
 [1.3.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.3.0
 [1.2.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.2.0
