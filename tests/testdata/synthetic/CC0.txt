@@ -1,0 +1,7 @@
+The fonts in this directory are dedicated to the public domain under the Creative Commons CC0 1.0
+Universal Public Domain Dedication.
+
+To the extent possible under law, Recursive AI, LLC has waived all copyright and related or neighboring
+rights to these fonts. The full legal text is at https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+The shapes are made up for testing and are not copies of any other font.

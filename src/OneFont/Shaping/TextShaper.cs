@@ -181,7 +181,7 @@ internal static class TextShaper
                 {
                     for (int i = start; i < end; i++)
                     {
-                        part.Add(buffer.Info[i]);
+                        part.Add(buffer[i]);
                     }
 
                     ShapeBuffer(face, part, shaper, script, language, features, part.Count, output, rtl);
@@ -205,13 +205,13 @@ internal static class TextShaper
             // asked for it directly. A font with its own rtlm lookups does this through them instead.
             for (int i = 0; i < buffer.Count; i++)
             {
-                int mirror = UnicodeBidi.Mirror(buffer.Info[i].CodePoint);
-                if (mirror != buffer.Info[i].CodePoint)
+                int mirror = UnicodeBidi.Mirror(buffer[i].CodePoint);
+                if (mirror != buffer[i].CodePoint)
                 {
                     int g = face.GetGlyphIndex(mirror);
                     if (g != 0)
                     {
-                        buffer.Info[i].Glyph = g;
+                        buffer[i].Glyph = g;
                     }
                 }
             }
@@ -262,7 +262,7 @@ internal static class TextShaper
         {
             for (int i = buffer.Count - 1; i >= 0; i--)
             {
-                if (buffer.Info[i].CodePoint is 0x200C or 0x200D)
+                if (buffer[i].CodePoint is 0x200C or 0x200D)
                 {
                     buffer.RemoveAt(i);
                 }
@@ -273,12 +273,30 @@ internal static class TextShaper
         buffer.AllocatePositions();
         for (int i = 0; i < count; i++)
         {
-            buffer.Pos[i].XAdvance = face.GetAdvance(buffer.Info[i].Glyph);
+            buffer.Pos[i].XAdvance = face.GetAdvance(buffer[i].Glyph);
         }
 
         if (layout.Gpos is { } gpos && plan.Gpos.Length > 0)
         {
             scratch.GetEngine(true, gpos, layout.Gdef, buffer, face.NumGlyphs, textLength, rtl).Run(plan.Gpos);
+        }
+
+        if (shaper.ZeroesGdefMarks && layout.Gdef is { HasGlyphClasses: true })
+        {
+            // A glyph the font's GDEF classes as a mark takes no room of its own, whatever its hmtx advance says: marks are placed
+            // by anchors, and a font that wants a spacing glyph classes it as a base (Microsoft's USE document makes the same
+            // point). Done after the lookups so a mark's attachment offset is computed from the zeroed advance.
+            for (int i = 0; i < count; i++)
+            {
+                if (buffer[i].Class == Gdef.ClassMark)
+                {
+                    buffer.Pos[i].XAdvance = 0;
+                }
+            }
+        }
+
+        if (layout.Gpos is not null && plan.Gpos.Length > 0)
+        {
             Engine.ResolveAttachments(buffer);
         }
 
@@ -286,16 +304,16 @@ internal static class TextShaper
         {
             for (int i = 0; i + 1 < count; i++)
             {
-                if (buffer.Info[i].Glyph != 0)
+                if (buffer[i].Glyph != 0)
                 {
-                    buffer.Pos[i].XAdvance += face.GetLegacyKerning(buffer.Info[i].Glyph, buffer.Info[i + 1].Glyph);
+                    buffer.Pos[i].XAdvance += face.GetLegacyKerning(buffer[i].Glyph, buffer[i + 1].Glyph);
                 }
             }
         }
 
         for (int i = 0; i < count; i++)
         {
-            ref GlyphInfo info = ref buffer.Info[i];
+            ref GlyphInfo info = ref buffer[i];
             ref GlyphPos pos = ref buffer.Pos[i];
             if (info.CodePoint is 0x200D or 0x200C)
             {

@@ -67,9 +67,9 @@ internal static class SyllableSupport
     /// <summary>The end of the run of glyphs with the same syllable number that starts at <paramref name="start"/>.</summary>
     public static int SyllableEnd(GlyphBuffer buffer, int start)
     {
-        int syl = buffer.Info[start].Syllable;
+        int syl = buffer[start].Syllable;
         int e = start + 1;
-        while (e < buffer.Count && buffer.Info[e].Syllable == syl)
+        while (e < buffer.Count && buffer[e].Syllable == syl)
         {
             e++;
         }
@@ -105,7 +105,7 @@ internal static class SyllableSupport
 
         int before = tmp.Count;
         new Engine(gsub, ctx.Layout.Gdef, tmp, ctx.Face.NumGlyphs, 2).Run(plan.Gsub[stage]);
-        bool changed = tmp.Count != before || tmp.Info[0].Glyph != a || (before > 1 && tmp.Info[1].Glyph != b);
+        bool changed = tmp.Count != before || tmp[0].Glyph != a || (before > 1 && tmp[1].Glyph != b);
         if (plan.Probes.Count > 8192)
         {
             plan.Probes.Clear();

@@ -88,16 +88,39 @@ internal sealed class GlyphBuffer
     [ThreadStatic]
     private static GlyphBuffer?[]? t_pool;
 
-    public GlyphInfo[] Info;
-    public GlyphPos[] Pos = [];
+    // The records live in one array with a gap: logical index i is at i while i < _gapStart and at i + _gapLen after it. Lookups
+    // insert and delete glyphs near the glyph they are working on, so keeping the gap there makes each edit cost the distance the
+    // gap moves rather than the length of the run; a pass over a run of n glyphs that edits at every step stays linear.
+    private GlyphInfo[] _a;
     private int _count;
+    private int _gapStart;
+    private int _gapLen;
+
+    public GlyphPos[] Pos = [];
 
     public GlyphBuffer(int capacity)
     {
-        Info = new GlyphInfo[Math.Max(capacity, 4)];
+        _a = new GlyphInfo[Math.Max(capacity, 4)];
+        _gapLen = _a.Length;
     }
 
     public int Count => _count;
+
+    /// <summary>The record at a logical index. Cheap while a pass edits near it; code that needs the plain array uses <see cref="Info"/>.</summary>
+    public ref GlyphInfo this[int index] => ref _a[index < _gapStart ? index : index + _gapLen];
+
+    /// <summary>
+    /// The records as one contiguous array (the gap moved to the end), valid until the next insert or delete. Entries at
+    /// <see cref="Count"/> and beyond are stale and nothing reads them.
+    /// </summary>
+    public GlyphInfo[] Info
+    {
+        get
+        {
+            MoveGap(_count);
+            return _a;
+        }
+    }
 
     /// <summary>Takes an empty buffer with room for <paramref name="capacity"/> records from the calling thread's pool.</summary>
     public static GlyphBuffer Rent(int capacity)
@@ -110,12 +133,12 @@ internal sealed class GlyphBuffer
                 if (pool[i] is { } b)
                 {
                     pool[i] = null;
-                    b._count = 0;
-                    if (b.Info.Length < capacity)
+                    if (b._a.Length < capacity)
                     {
-                        b.Info = new GlyphInfo[capacity];
+                        b._a = new GlyphInfo[capacity];
                     }
 
+                    b.Clear();
                     return b;
                 }
             }
@@ -127,12 +150,12 @@ internal sealed class GlyphBuffer
     /// <summary>Gives a buffer back to the calling thread's pool; the caller must not use it afterwards.</summary>
     public static void Return(GlyphBuffer buffer)
     {
-        if (buffer.Info.Length > RetainedRecords)
+        if (buffer._a.Length > RetainedRecords)
         {
             return;
         }
 
-        buffer._count = 0;
+        buffer.Clear();
         GlyphBuffer?[] pool = t_pool ??= new GlyphBuffer?[PoolSize];
         for (int i = 0; i < pool.Length; i++)
         {
@@ -144,33 +167,74 @@ internal sealed class GlyphBuffer
         }
     }
 
+    private void Clear()
+    {
+        _count = 0;
+        _gapStart = 0;
+        _gapLen = _a.Length;
+    }
+
     public void Add(in GlyphInfo g)
     {
-        if (_count == Info.Length)
+        MoveGap(_count);
+        if (_gapLen == 0)
         {
-            Array.Resize(ref Info, Info.Length * 2);
+            Grow(1);
         }
 
-        Info[_count++] = g;
+        _a[_gapStart++] = g;
+        _gapLen--;
+        _count++;
     }
 
     /// <summary>Opens <paramref name="n"/> empty slots at <paramref name="index"/>.</summary>
     public void Insert(int index, int n)
     {
-        if (_count + n > Info.Length)
+        MoveGap(index);
+        if (_gapLen < n)
         {
-            Array.Resize(ref Info, Math.Max(Info.Length * 2, _count + n));
+            Grow(n);
         }
 
-        Array.Copy(Info, index, Info, index + n, _count - index);
-        Array.Clear(Info, index, n);
+        Array.Clear(_a, _gapStart, n);
+        _gapStart += n;
+        _gapLen -= n;
         _count += n;
     }
 
     public void RemoveAt(int index)
     {
-        Array.Copy(Info, index + 1, Info, index, _count - index - 1);
+        MoveGap(index);
+        _gapLen++;
         _count--;
+    }
+
+    // Moves the gap so it starts at logical index `to`.
+    private void MoveGap(int to)
+    {
+        if (to < _gapStart)
+        {
+            Array.Copy(_a, to, _a, to + _gapLen, _gapStart - to);
+        }
+        else if (to > _gapStart)
+        {
+            Array.Copy(_a, _gapStart + _gapLen, _a, _gapStart, to - _gapStart);
+        }
+
+        _gapStart = to;
+    }
+
+    // Makes room for at least `extra` more records, keeping the gap where it is.
+    private void Grow(int extra)
+    {
+        int length = (int)Math.Min(Math.Max(2L * _a.Length, (long)_count + extra), Array.MaxLength);
+
+        var grown = new GlyphInfo[length];
+        Array.Copy(_a, 0, grown, 0, _gapStart);
+        int tail = _count - _gapStart;
+        Array.Copy(_a, _gapStart + _gapLen, grown, length - tail, tail);
+        _a = grown;
+        _gapLen = length - _count;
     }
 
     /// <summary>Prepares the position records once substitution is finished; every glyph starts unattached and unmoved.</summary>
@@ -178,7 +242,7 @@ internal sealed class GlyphBuffer
     {
         if (Pos.Length < _count)
         {
-            Pos = new GlyphPos[Math.Max(_count, Info.Length)];
+            Pos = new GlyphPos[Math.Max(_count, _a.Length)];
         }
 
         for (int i = 0; i < _count; i++)

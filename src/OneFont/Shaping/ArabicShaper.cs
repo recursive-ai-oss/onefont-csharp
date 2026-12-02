@@ -12,6 +12,8 @@ namespace OneFont.Shaping;
 /// </remarks>
 internal sealed class ArabicShaper : ScriptShaper
 {
+    public override bool ZeroesGdefMarks => true;
+
     public static readonly ArabicShaper Instance = new();
 
     private const uint Isol = 1;
@@ -98,7 +100,7 @@ internal sealed class ArabicShaper : ScriptShaper
             for (int i = 0; i < n; i++)
             {
                 before[i] = prev;
-                JoiningType t = UnicodeBidi.GetJoiningType(buffer.Info[i].CodePoint);
+                JoiningType t = UnicodeBidi.GetJoiningType(buffer[i].CodePoint);
                 if (t != JoiningType.Transparent)
                 {
                     prev = t;
@@ -108,7 +110,7 @@ internal sealed class ArabicShaper : ScriptShaper
             JoiningType next = JoiningType.None;
             for (int i = n - 1; i >= 0; i--)
             {
-                ref GlyphInfo info = ref buffer.Info[i];
+                ref GlyphInfo info = ref buffer[i];
                 JoiningType t = UnicodeBidi.GetJoiningType(info.CodePoint);
                 if (t == JoiningType.Transparent)
                 {

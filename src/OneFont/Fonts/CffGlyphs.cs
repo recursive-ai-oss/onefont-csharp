@@ -215,6 +215,16 @@ internal sealed class CffGlyphs
                 throw Be.Truncated();
             }
         }
+        else if (fmt == 4)
+        {
+            // CFF2 FDSelect format 4: a 32-bit range count, ranges of {first glyph u32, fd u16}, then a closing
+            // sentinel glyph u32 (CFF2 table, FDSelect).
+            uint n = Be.U32(s, 1);
+            if (s.Length < 9L + (6L * n))
+            {
+                throw Be.Truncated();
+            }
+        }
         else
         {
             throw new FontFormatException("Unknown FDSelect format.");

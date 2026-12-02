@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Fixed CFF2 fonts whose FDSelect uses format 4 failing to load with "Unknown FDSelect format"; they now read like their format 3 equivalents.
+- Fixed shaping time on long runs that a lookup grows: inserting or deleting a glyph moved the whole rest of the run, so a 100,000-character run through a lookup that doubles it each pass took minutes. The run buffer now keeps a gap at the point being edited, and the same run shapes in well under a second. Output is unchanged.
+- Fixed `MVAR` `hasc`, `hdsc` and `hlgp` not reaching `FontMetrics` at a variable instance when the font asks for its typographic metrics: the deltas now apply to both the `hhea` and the OS/2 typographic values. The tags `tasc`, `tdsc` and `tlgp`, which are not in the specification, are no longer read.
+- Fixed a cursive attachment lookup with the RightToLeft flag ignoring it: the last glyph of the chain now stays on the baseline.
+- Fixed glyphs the font's GDEF classes as marks keeping their `hmtx` advance in the generic and Arabic shapers; they now have none after positioning, so a mark's attachment is computed from a zero advance.
+- Fixed a contextual lookup whose first record grows the run: a later record's sequence index counted the old run and landed on the wrong glyph. Indices now count through the run as it is.
+- Fixed lookups with a mark attachment type in a font that has no GDEF table not skipping marks.
+- Documentation: the fallback chain holds at most 32 faces (the README and `docs/shaping.md` say so).
+
 ## [1.5.0] - 2026-12-02
 
 - Added variable fonts. `FontFace.WithVariations(params ReadOnlySpan<FontVariation>)` (and an overload taking tag and value pairs), `WithNamedInstance(int)` / `WithNamedInstance(string)` return a face whose outlines, advances, left side bearings, metrics and shaping come from the chosen instance; `IsVariable`, `Axes` (`FontAxis`), `NamedInstances` (`FontNamedInstance`), `Variations` and `GetNormalizedCoordinates()` describe it. `FontVariation` (`Tag`, `Value`) has `Weight`, `Width`, `Italic`, `Slant` and `OpticalSize` for the CSS properties that map to registered axes. Values are clamped to the axis range, unknown tags are ignored, and a call that gives the default instance returns the same face, so existing results do not change. Read: `fvar`, `avar` (version 1 maps), `gvar` (shared and private points, intermediate regions, IUP, composite offsets, phantom points), `HVAR` (advances and bearings; phantom points without it), `MVAR`, GPOS variation indices in value records and anchors, `FeatureVariations` in GSUB and GPOS, and CFF2 outlines with `blend` and `vsindex`. Not applied: `avar` version 2, `cvar` and hinting, `VVAR`, GDEF caret variations, `STAT`, and `FeatureVariations` conditions other than axis ranges. Details in docs/shaping.md.

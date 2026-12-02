@@ -10,7 +10,7 @@ internal sealed partial class Engine
     {
         ReadOnlySpan<byte> d = _table.Data.Span;
         int format = Be.U16(d, sub);
-        int glyph = _buf.Info[i].Glyph;
+        int glyph = _buf[i].Glyph;
         int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), glyph);
         if (ci < 0)
         {
@@ -47,7 +47,7 @@ internal sealed partial class Engine
 
     private void SetGlyph(int i, int glyph)
     {
-        ref GlyphInfo g = ref _buf.Info[i];
+        ref GlyphInfo g = ref _buf[i];
         g.Glyph = glyph;
         g.Class = ClassFor(glyph, g.Class);
     }
@@ -62,7 +62,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), _buf.Info[i].Glyph);
+        int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), _buf[i].Glyph);
         if (ci < 0 || ci >= Be.U16(d, sub + 4))
         {
             return false;
@@ -101,7 +101,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        GlyphInfo orig = _buf.Info[i];
+        GlyphInfo orig = _buf[i];
         if (n > 1)
         {
             _buf.Insert(i + 1, n - 1);
@@ -113,7 +113,7 @@ internal sealed partial class Engine
             GlyphInfo info = orig;
             info.Glyph = g;
             info.Class = ClassFor(g, orig.Class);
-            _buf.Info[i + k] = info;
+            _buf[i + k] = info;
         }
 
         next = i + n;
@@ -129,7 +129,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), _buf.Info[i].Glyph);
+        int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), _buf[i].Glyph);
         if (ci < 0 || ci >= Be.U16(d, sub + 4))
         {
             return false;
@@ -166,7 +166,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), _buf.Info[i].Glyph);
+        int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), _buf[i].Glyph);
         if (ci < 0 || ci >= Be.U16(d, sub + 4))
         {
             return false;
@@ -201,7 +201,7 @@ internal sealed partial class Engine
             for (int c = 1; c < comps; c++)
             {
                 pos = NextUnskipped(pos);
-                if (pos >= _buf.Count || _buf.Info[pos].Glyph != Be.U16(d, lig + 4 + (2 * (c - 1))))
+                if (pos >= _buf.Count || _buf[pos].Glyph != Be.U16(d, lig + 4 + (2 * (c - 1))))
                 {
                     ok = false;
                     break;
@@ -228,7 +228,7 @@ internal sealed partial class Engine
         bool allMarks = true;
         for (int c = 0; c < comps; c++)
         {
-            allMarks &= _buf.Info[mp[c]].Class == Gdef.ClassMark;
+            allMarks &= _buf[mp[c]].Class == Gdef.ClassMark;
         }
 
         if (comps > 1)
@@ -251,21 +251,21 @@ internal sealed partial class Engine
                     continue;
                 }
 
-                _buf.Info[j].LigId = id;
-                _buf.Info[j].LigComp = (byte)Math.Min(passed, 255);
+                _buf[j].LigId = id;
+                _buf[j].LigComp = (byte)Math.Min(passed, 255);
             }
 
-            _buf.Info[first].LigId = id;
-            _buf.Info[first].LigComp = 0;
+            _buf[first].LigId = id;
+            _buf[first].LigComp = 0;
         }
 
         byte flags = 0;
         for (int c = 0; c < comps; c++)
         {
-            flags |= _buf.Info[mp[c]].Flags;
+            flags |= _buf[mp[c]].Flags;
         }
 
-        ref GlyphInfo g = ref _buf.Info[first];
+        ref GlyphInfo g = ref _buf[first];
         g.Flags = flags;
         g.Glyph = ligGlyph;
         g.Class = ClassFor(ligGlyph, allMarks ? (byte)Gdef.ClassMark : (byte)Gdef.ClassLigature);
@@ -285,7 +285,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        int glyph = _buf.Info[i].Glyph;
+        int glyph = _buf[i].Glyph;
         int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), glyph);
         if (ci < 0)
         {
@@ -314,7 +314,7 @@ internal sealed partial class Engine
         for (int k = 0; k < btCount; k++)
         {
             pos = PrevUnskipped(pos);
-            if (pos < 0 || !MatchAt(d, ByCoverage, btArr, k, 0, sub, _buf.Info[pos].Glyph))
+            if (pos < 0 || !MatchAt(d, ByCoverage, btArr, k, 0, sub, _buf[pos].Glyph))
             {
                 return false;
             }
@@ -324,7 +324,7 @@ internal sealed partial class Engine
         for (int k = 0; k < laCount; k++)
         {
             pos = NextUnskipped(pos);
-            if (pos >= _buf.Count || !MatchAt(d, ByCoverage, laArr, k, 0, sub, _buf.Info[pos].Glyph))
+            if (pos >= _buf.Count || !MatchAt(d, ByCoverage, laArr, k, 0, sub, _buf[pos].Glyph))
             {
                 return false;
             }

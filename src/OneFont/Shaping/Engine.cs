@@ -129,7 +129,7 @@ internal sealed partial class Engine
     }
 
     // A planned lookup with a mask only starts at glyphs that carry one of its bits; contexts and nested lookups are not masked.
-    private bool Masked(int i) => _mask != 0 && (_buf.Info[i].Mask & _mask) == 0;
+    private bool Masked(int i) => _mask != 0 && (_buf[i].Mask & _mask) == 0;
 
     private bool TrySubtables(Lookup lk, int i, out int next)
     {
@@ -209,7 +209,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        ref GlyphInfo g = ref _buf.Info[i];
+        ref GlyphInfo g = ref _buf[i];
         if (KeepJoiners && g.CodePoint is 0x200C or 0x200D)
         {
             return false;
@@ -227,15 +227,17 @@ internal sealed partial class Engine
                     return true;
                 }
 
-                if ((f & 0x10) != 0)
+                if ((f & 0x10) != 0 && _gdef is not null)
                 {
-                    // A mark filtering set takes precedence over the mark attachment type.
-                    return _gdef is not null && !_gdef.InMarkSet(_markSet, g.Glyph);
+                    // A mark filtering set takes precedence over the mark attachment type. Without a GDEF table there are no
+                    // sets, so the flag names nothing and the attachment type, if the lookup has one, decides.
+                    return !_gdef.InMarkSet(_markSet, g.Glyph);
                 }
 
                 if ((f & 0xFF00) != 0)
                 {
-                    return _gdef is not null && _gdef.MarkAttachClass(g.Glyph) != (f >> 8);
+                    // With no GDEF table no mark belongs to an attachment class, so every mark is skipped.
+                    return _gdef is null || _gdef.MarkAttachClass(g.Glyph) != (f >> 8);
                 }
 
                 return false;
@@ -293,7 +295,7 @@ internal sealed partial class Engine
         next = i + 1;
         ReadOnlySpan<byte> d = _table.Data.Span;
         int format = Be.U16(d, sub);
-        int glyph = _buf.Info[i].Glyph;
+        int glyph = _buf[i].Glyph;
         if (format == 1 || format == 2)
         {
             int ci = OtCommon.CoverageIndex(d, OtCommon.Offset16(d, sub, sub + 2), glyph);
@@ -465,7 +467,7 @@ internal sealed partial class Engine
         for (int k = 1; k < inCount; k++)
         {
             pos = NextUnskipped(pos);
-            if (pos >= _buf.Count || !MatchAt(d, kind, inArr, k, inCd, sub, _buf.Info[pos].Glyph))
+            if (pos >= _buf.Count || !MatchAt(d, kind, inArr, k, inCd, sub, _buf[pos].Glyph))
             {
                 return false;
             }
@@ -478,7 +480,7 @@ internal sealed partial class Engine
         for (int k = 0; k < btCount; k++)
         {
             pos = PrevUnskipped(pos);
-            if (pos < 0 || !MatchAt(d, kind, btArr, k, btCd, sub, _buf.Info[pos].Glyph))
+            if (pos < 0 || !MatchAt(d, kind, btArr, k, btCd, sub, _buf[pos].Glyph))
             {
                 return false;
             }
@@ -488,39 +490,62 @@ internal sealed partial class Engine
         for (int k = 0; k < laCount; k++)
         {
             pos = NextUnskipped(pos);
-            if (pos >= _buf.Count || !MatchAt(d, kind, laArr, k, laCd, sub, _buf.Info[pos].Glyph))
+            if (pos >= _buf.Count || !MatchAt(d, kind, laArr, k, laCd, sub, _buf[pos].Glyph))
             {
                 return false;
             }
         }
 
-        // Nested lookups may insert or delete glyphs: later matched positions move with them.
+        // The records apply in order, each to the run as the earlier ones left it (OpenType, SequenceLookupRecord: the index is a
+        // position in the input sequence). While no nested lookup has changed the length of the run, the positions found while
+        // matching are still right. Once one has inserted or deleted glyphs, the index counts again from the start of the match
+        // through the glyphs the run has now, so a record never lands on a glyph that has moved.
         int totalDelta = 0;
+        bool lengthChanged = false;
         for (int r = 0; r < substCount; r++)
         {
             int seq = Be.U16(d, rec + (4 * r));
             int li = Be.U16(d, rec + (4 * r) + 2);
-            if (seq >= inCount || mp[seq] < 0)
+            if (seq >= inCount)
             {
                 continue;
             }
 
-            int at = mp[seq];
-            int before = _buf.Count;
-            ApplyNested(li, at);
-            int delta = _buf.Count - before;
-            if (delta != 0)
+            int at = i;
+            if (!lengthChanged)
             {
-                totalDelta += delta;
-                for (int k = 0; k < inCount; k++)
+                at = mp[seq];
+            }
+            else
+            {
+                for (int k = 0; k < seq && at < _buf.Count; k++)
                 {
-                    if (k != seq && mp[k] > at)
+                    // Each step is work: a rule with thousands of records and a long sequence must not walk it for free.
+                    if (++_ops > _maxOps)
                     {
-                        mp[k] = mp[k] + delta <= at ? -1 : mp[k] + delta;
+                        Exhausted = true;
+                        break;
                     }
+
+                    at = NextUnskipped(at);
                 }
             }
 
+            if (Exhausted)
+            {
+                break;
+            }
+
+            if (at >= _buf.Count)
+            {
+                continue;
+            }
+
+            int before = _buf.Count;
+            ApplyNested(li, at);
+            int delta = _buf.Count - before;
+            totalDelta += delta;
+            lengthChanged |= delta != 0;
             if (Exhausted)
             {
                 break;

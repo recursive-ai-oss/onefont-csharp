@@ -312,12 +312,18 @@ internal sealed class FontData
     private void ApplyMvar(MvarTable m)
     {
         ReadOnlySpan<float> c = Coordinates;
-        Ascender += m.Delta("hasc", c);
-        Descender += m.Delta("hdsc", c);
-        LineGap += m.Delta("hlgp", c);
-        TypoAscender += m.Delta("tasc", c);
-        TypoDescender += m.Delta("tdsc", c);
-        TypoLineGap += m.Delta("tlgp", c);
+        // hasc, hdsc and hlgp are the horizontal ascender, descender and line gap, tied in the specification to the OS/2
+        // typographic values. Fonts keep the same numbers in hhea, and FontMetrics reads either pair (fsSelection bit 7), so the
+        // deltas apply to both. MVAR has no separate tags for the typographic values.
+        int hasc = m.Delta("hasc", c);
+        int hdsc = m.Delta("hdsc", c);
+        int hlgp = m.Delta("hlgp", c);
+        Ascender += hasc;
+        Descender += hdsc;
+        LineGap += hlgp;
+        TypoAscender += hasc;
+        TypoDescender += hdsc;
+        TypoLineGap += hlgp;
         WinAscent += m.Delta("hcla", c);
         WinDescent += m.Delta("hcld", c);
         XHeight += m.Delta("xhgt", c);

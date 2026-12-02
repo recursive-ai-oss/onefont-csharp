@@ -486,7 +486,7 @@ internal sealed class IndicShaper : ScriptShaper
         for (int s = 0; s < buffer.Count;)
         {
             int e = SyllableSupport.SyllableEnd(buffer, s);
-            if (e - s >= 1 && buffer.Info[s].Cat != CatOther)
+            if (e - s >= 1 && buffer[s].Cat != CatOther)
             {
                 InitialReorder(ctx, s, e);
             }
