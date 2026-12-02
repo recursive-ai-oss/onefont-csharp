@@ -49,12 +49,65 @@ internal static class Languages
         }
 
         string[] parts = s.Split('-', '_');
+        if (parts[0].Equals("zh", StringComparison.OrdinalIgnoreCase))
+        {
+            return Pack(Chinese(parts));
+        }
+
         if (parts.Length > 1 && Map.TryGetValue(parts[0] + "-" + parts[^1], out string? regional))
         {
             return Pack(regional);
         }
 
         return Map.TryGetValue(parts[0], out string? tag) ? Pack(tag) : 0;
+    }
+
+    // The registry lists four Chinese language systems: Simplified (ZHS), Traditional (ZHT), Traditional Hong Kong SAR (ZHH) and Phonetic
+    // (ZHP). A tag names one by its script subtag (Hans, Hant, Bopo), by its region (TW and MO are traditional, HK is Hong Kong, CN and SG
+    // are simplified) or by a romanization variant; a bare "zh" is Simplified, the form most fonts list first.
+    private static string Chinese(string[] parts)
+    {
+        string script = "";
+        string region = "";
+        bool phonetic = false;
+        for (int i = 1; i < parts.Length; i++)
+        {
+            string p = parts[i];
+            if (p.Length == 4 && char.IsLetter(p[0]))
+            {
+                script = p.ToUpperInvariant();
+            }
+            else if (p.Length == 2 && char.IsLetter(p[0]))
+            {
+                region = p.ToUpperInvariant();
+            }
+            else if (p.Equals("pinyin", StringComparison.OrdinalIgnoreCase) || p.Equals("wadegile", StringComparison.OrdinalIgnoreCase))
+            {
+                phonetic = true;
+            }
+        }
+
+        if (phonetic || script == "BOPO")
+        {
+            return "ZHP";
+        }
+
+        if (script == "HANT")
+        {
+            return region == "HK" ? "ZHH" : "ZHT";
+        }
+
+        if (script == "HANS")
+        {
+            return "ZHS";
+        }
+
+        return region switch
+        {
+            "HK" => "ZHH",
+            "TW" or "MO" => "ZHT",
+            _ => "ZHS",
+        };
     }
 
     private static uint Pack(string tag)

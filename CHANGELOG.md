@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Added `ShapingOptions.Script`: an OpenType script tag that forces the script of the whole run (for example `arab` for a run of digits). It is used by `ShapeRun` on faces and fallback chains and by `ShapeCodePoints`; 0, the default, works the script out from the text as before.
+- Fixed Chinese language tags (`zh`, `zh-CN`, `zh-TW`, `zh-HK`, `zh-Hans`, `zh-Hant`, `zh-Bopo`): they now select the `ZHS`, `ZHT`, `ZHH` and `ZHP` language systems, so a CJK font's Chinese `locl` applies. Ideographs, kana and Hangul are now shaped under the `hani`, `kana` and `hang` script tables, which is where those language systems live.
+- Fixed Myanmar shaping to follow Microsoft's Myanmar script document: a kinzi goes directly after the base consonant instead of the front of the cluster; a kinzi with no consonant after it gets a dotted circle; medial ra goes behind the pre-base vowel (the vowel comes first); a medial consonant after a vowel sign starts a new cluster with a dotted circle; ZWJ and ZWNJ end a cluster, so a vowel after one is a cluster of its own.
+
 - Documentation: `docs/shaping.md` describes the word and sentence boundary API, and its `ShapedRun` section names `GlyphStart` (it said `FirstGlyph`). The package description mentions word and sentence boundaries. Package validation is set in one place.
 
 ## [1.4.0] - 2026-11-05

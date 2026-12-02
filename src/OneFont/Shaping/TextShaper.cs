@@ -43,8 +43,9 @@ internal static class TextShaper
     /// Shapes like the overload without a script, with <paramref name="script"/> as the script of the text before the run: characters
     /// that have none of their own (spaces, digits, punctuation) take it, and it is updated to the script this run ends in. A caller that
     /// splits a paragraph into runs by direction passes the same variable along so a run of digits after Arabic is shaped as Arabic.
+    /// A non-zero <paramref name="forcedScript"/> shapes the whole run as that script instead of working it out from the characters.
     /// </summary>
-    public static void Shape(FontData face, ReadOnlySpan<int> codePoints, ReadOnlySpan<int> clusters, uint language, FeatureSet features, List<ShapedRunGlyph> output, bool rtl, ref uint script)
+    public static void Shape(FontData face, ReadOnlySpan<int> codePoints, ReadOnlySpan<int> clusters, uint language, FeatureSet features, List<ShapedRunGlyph> output, bool rtl, ref uint script, uint forcedScript = 0)
     {
         int n = codePoints.Length;
         int start = 0;
@@ -53,6 +54,13 @@ internal static class TextShaper
             // A run is a stretch of one script; characters of no script (spaces, digits, punctuation) join the run they sit in.
             int end = start;
             uint runScript = 0;
+            if (forcedScript != 0)
+            {
+                // The caller named the script: the whole run is shaped as that script, whatever the characters are.
+                end = n;
+                runScript = forcedScript;
+            }
+
             while (end < n)
             {
                 uint s = Scripts.Of(codePoints[end]);
@@ -69,6 +77,13 @@ internal static class TextShaper
                 }
 
                 end++;
+            }
+
+            if (runScript == Scripts.Other)
+            {
+                // A script with no shaper of its own is shaped by the default rules, but the font's language systems hang off its script
+                // table, so the East Asian scripts need their own tags (Chinese locl lives under hani).
+                runScript = Scripts.EastAsianTag(codePoints.Slice(start, end - start));
             }
 
             if (runScript == 0)
@@ -424,6 +439,40 @@ internal static class Scripts
 
         // Latin-1 and Latin Extended letters were handled above; what is left below Greek is punctuation and symbols.
         return cp >= 0x370 && IsLetter(cp) ? Other : Common;
+    }
+
+    private static readonly uint Hani = Fonts.Be.Tag("hani");
+    private static readonly uint Kana = Fonts.Be.Tag("kana");
+    private static readonly uint Hang = Fonts.Be.Tag("hang");
+
+    /// <summary>
+    /// The OpenType script tag for a run of <see cref="Other"/> characters: <c>hani</c>, <c>kana</c> or <c>hang</c> by the first ideograph,
+    /// kana or Hangul letter in it (the whole run is shaped as one script), otherwise <see cref="Other"/> unchanged.
+    /// </summary>
+    public static uint EastAsianTag(ReadOnlySpan<int> run)
+    {
+        foreach (int cp in run)
+        {
+            if (cp is (>= 0x4E00 and <= 0x9FFF) or (>= 0x3400 and <= 0x4DBF) or (>= 0xF900 and <= 0xFAFF) or (>= 0x2E80 and <= 0x2FDF)
+                or (>= 0x20000 and <= 0x3FFFF) or 0x3005 or 0x3007)
+            {
+                return Hani;
+            }
+
+            if (cp is (>= 0x3041 and <= 0x30FF and not 0x30FB and not 0x30FC) or (>= 0x31F0 and <= 0x31FF) or (>= 0xFF66 and <= 0xFF9D)
+                or (>= 0x1B000 and <= 0x1B16F))
+            {
+                return Kana;
+            }
+
+            if (cp is (>= 0x1100 and <= 0x11FF) or (>= 0x3130 and <= 0x318F) or (>= 0xAC00 and <= 0xD7AF) or (>= 0xA960 and <= 0xA97F)
+                or (>= 0xD7B0 and <= 0xD7FF) or (>= 0xFFA0 and <= 0xFFDC))
+            {
+                return Hang;
+            }
+        }
+
+        return Other;
     }
 
     private static bool IsLetter(int cp)

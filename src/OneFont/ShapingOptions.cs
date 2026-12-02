@@ -12,6 +12,15 @@ public sealed class ShapingOptions
     /// </summary>
     public string? Language { get; set; }
 
+    /// <summary>
+    /// Gets or sets the script the run is shaped as, as an OpenType script tag in the same form as the carried script of
+    /// <see cref="TextShaping.ShapeCodePoints(FontFace, ReadOnlySpan{int}, ReadOnlySpan{int}, List{CodePointGlyph}, bool, ShapingOptions?, ref uint)"/>:
+    /// the four ASCII bytes of the lower-case tag, first byte most significant (<c>0x61726162</c> for <c>arab</c>, <c>0x68616E69</c> for <c>hani</c>).
+    /// 0 (the default) works the script out from the characters. A non-zero value shapes the whole run as that script, so <c>123</c> with
+    /// <c>arab</c> gets the Arabic features and digit forms, and the font's language systems are looked up under that script.
+    /// </summary>
+    public uint Script { get; set; }
+
     /// <summary>Gets or sets whether pair kerning is applied. The default is <see cref="KerningMode.Normal"/>.</summary>
     public KerningMode Kerning { get; set; }
 
