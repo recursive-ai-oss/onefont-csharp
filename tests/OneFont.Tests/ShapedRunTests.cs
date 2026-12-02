@@ -145,13 +145,20 @@ public class ShapedRunTests
                 call();
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 20; i++)
+            // The runtime may still be recompiling hot methods (tiered compilation) during the first measured window, and that work is
+            // counted against this thread. A real per-call allocation shows up in every window, so measure up to three times and keep the least.
+            long allocated = long.MaxValue;
+            for (int attempt = 0; attempt < 3 && allocated != 0; attempt++)
             {
-                call();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 20; i++)
+                {
+                    call();
+                }
+
+                allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
             }
 
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             if (allocated != 0)
             {
                 report.Add($"{name}: {allocated / 20} bytes per call");
