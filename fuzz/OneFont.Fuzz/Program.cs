@@ -22,6 +22,7 @@ internal static class Program
     private static readonly Dictionary<string, Target> Targets = new()
     {
         ["shape"] = ShapeTarget.Run,
+        ["variation"] = VariationTarget.Run,
     };
 
     private static int Main(string[] args)
@@ -33,7 +34,7 @@ internal static class Program
 
         if (args.Length > 3 && args[0] == "seeds")
         {
-            return ShapeTarget.WriteSeeds(args[2], args[3]);
+            return args[1] == "variation" ? VariationTarget.WriteSeeds(args[2], args[3]) : ShapeTarget.WriteSeeds(args[2], args[3]);
         }
 
         string? name = Environment.GetEnvironmentVariable("ONEFONT_FUZZ_TARGET") ?? (args.Length > 0 ? args[0] : null);

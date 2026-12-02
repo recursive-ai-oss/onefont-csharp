@@ -157,8 +157,10 @@ internal sealed class Gdef
     private bool _classBroken;
     private bool _attachBroken;
 
-    private Gdef(ReadOnlyMemory<byte> data, int classDef, int markAttach, int[] markSets)
+    private Gdef(ReadOnlyMemory<byte> data, int classDef, int markAttach, int[] markSets, ItemVariationStore? variations, float[] coordinates)
     {
+        Variations = variations;
+        Coordinates = coordinates;
         _data = data;
         _classDef = classDef;
         _markAttachClassDef = markAttach;
@@ -168,7 +170,13 @@ internal sealed class Gdef
     /// <summary>Whether the table defines glyph classes at all. When it does not, the shaper derives them from the characters.</summary>
     public bool HasGlyphClasses => _classDef != 0;
 
-    public static Gdef? Create(ReadOnlyMemory<byte> data)
+    /// <summary>The ItemVariationStore (GDEF 1.3) that the variation indices of GPOS value records and anchors point into; null when there is none or the face is at its default instance.</summary>
+    public ItemVariationStore? Variations { get; }
+
+    /// <summary>The normalized coordinates of the instance the layout runs at.</summary>
+    public float[] Coordinates { get; }
+
+    public static Gdef? Create(ReadOnlyMemory<byte> data, float[]? coordinates = null)
     {
         try
         {
@@ -202,7 +210,13 @@ internal sealed class Gdef
                 }
             }
 
-            return new Gdef(data, classDef, markAttach, sets);
+            ItemVariationStore? store = null;
+            if (coordinates is { Length: > 0 } && minor >= 3 && d.Length >= 18)
+            {
+                store = ItemVariationStore.Create(data, Be.U32(d, 14));
+            }
+
+            return new Gdef(data, classDef, markAttach, sets, store, coordinates ?? []);
         }
         catch (FontFormatException)
         {

@@ -13,6 +13,8 @@
     <Content Include="../testdata/fonts/NotoSansArabic-Subset-Regular.ttf" Link="fonts/NotoSansArabic-Subset-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../testdata/fonts/NotoSansDevanagari-Subset-Regular.ttf" Link="fonts/NotoSansDevanagari-Subset-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../testdata/fonts/NotoSans-Subset-Regular.ttf" Link="fonts/NotoSans-Subset-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../testdata/fonts/variable/NotoSans-Variable-Subset.ttf" Link="fonts/NotoSans-Variable-Subset.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../testdata/fonts/variable/NotoSansCJK-Variable-Subset.otf" Link="fonts/NotoSansCJK-Variable-Subset.otf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

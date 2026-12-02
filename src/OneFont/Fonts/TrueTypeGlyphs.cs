@@ -14,9 +14,13 @@ internal sealed class TrueTypeGlyphs
     private readonly ReadOnlyMemory<byte> _loca;
     private readonly bool _longLoca;
     private readonly int _numGlyphs;
+    private readonly GvarTable? _gvar;
+    private readonly float[] _coords;
 
-    public TrueTypeGlyphs(ReadOnlyMemory<byte> glyf, ReadOnlyMemory<byte> loca, bool longLoca, int numGlyphs)
+    public TrueTypeGlyphs(ReadOnlyMemory<byte> glyf, ReadOnlyMemory<byte> loca, bool longLoca, int numGlyphs, GvarTable? gvar = null, float[]? coords = null)
     {
+        _gvar = gvar;
+        _coords = coords ?? [];
         _glyf = glyf;
         _loca = loca;
         _longLoca = longLoca;
@@ -35,6 +39,57 @@ internal sealed class TrueTypeGlyphs
         var pts = new PointBuffer();
         bool found = Append(pts, glyphId);
         return found ? pts.ToOutline() : GlyphOutline.Empty;
+    }
+
+    /// <summary>
+    /// What the glyph's variation data does to its metrics: the change of the advance (the two horizontal phantom points), the change of
+    /// the left phantom point, the smallest x of the varied points and the <c>xMin</c> the glyph header declares. False when the glyph has
+    /// no variation data or no outline.
+    /// </summary>
+    public bool TryGetPhantomMetrics(int glyphId, out float advanceDelta, out float originDelta, out float minX, out int headerXMin)
+    {
+        advanceDelta = originDelta = minX = 0;
+        headerXMin = 0;
+        if (_gvar is null)
+        {
+            return false;
+        }
+
+        if (!TryGetData(glyphId, out ReadOnlySpan<byte> data))
+        {
+            // A glyph with no glyf data still has the four phantom points, and gvar may move them.
+            var dx = new float[4];
+            if (!_gvar.GetDeltas(glyphId, _coords, default, default, default, dx, new float[4]))
+            {
+                return false;
+            }
+
+            advanceDelta = dx[1] - dx[0];
+            return true;
+        }
+
+        var pts = new PointBuffer();
+        Append(pts, glyphId);
+        if (!pts.HavePhantom)
+        {
+            return false;
+        }
+
+        advanceDelta = pts.Pp2Dx - pts.Pp1Dx;
+        originDelta = pts.Pp1Dx;
+        headerXMin = Be.I16(data, 2);
+        minX = float.MaxValue;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            minX = Math.Min(minX, pts.X[i]);
+        }
+
+        if (pts.Count == 0)
+        {
+            minX = headerXMin;
+        }
+
+        return true;
     }
 
     private bool TryGetData(int glyphId, out ReadOnlySpan<byte> data)
@@ -80,6 +135,9 @@ internal sealed class TrueTypeGlyphs
         public int Pos;
         public bool More;
         public int StartPoint;
+        public int Component;
+        public float[]? OffsetDx;
+        public float[]? OffsetDy;
         public ushort Flags;
         public int Arg1;
         public int Arg2;
@@ -97,7 +155,7 @@ internal sealed class TrueTypeGlyphs
 
         var stack = new List<Frame>(4);
         int components = 0;
-        if (!BeginGlyph(pts, stack, rootId, root, default))
+        if (!BeginGlyph(pts, stack, rootId, root, default, isRoot: true))
         {
             return true;
         }
@@ -160,6 +218,13 @@ internal sealed class TrueTypeGlyphs
                 p += 2;
             }
 
+            if ((flags & 0x2) != 0 && f.OffsetDx is not null && f.OffsetDy is not null && f.Component < f.OffsetDx.Length)
+            {
+                // gvar moves a component by changing its offset (OpenType 1.9, "gvar": composite glyphs); point matching is left alone.
+                a1 += ItemVariationStore.RoundHalfUp(f.OffsetDx[f.Component]);
+                a2 += ItemVariationStore.RoundHalfUp(f.OffsetDy[f.Component]);
+            }
+
             float a = 1, b = 0, c = 0, d = 1;
             if ((flags & 0x8) != 0)
             {
@@ -182,6 +247,7 @@ internal sealed class TrueTypeGlyphs
             }
 
             f.Pos = p;
+            f.Component++;
             f.More = (flags & 0x20) != 0;
             stack[top] = f;
 
@@ -196,7 +262,7 @@ internal sealed class TrueTypeGlyphs
                 throw new FontFormatException("Composite glyphs are nested too deeply.");
             }
 
-            if (!BeginGlyph(pts, stack, child, childData, comp))
+            if (!BeginGlyph(pts, stack, child, childData, comp, isRoot: false))
             {
                 // Simple glyph: already appended, place it now. The parent frame is the top of the stack.
                 Place(pts, comp, f.StartPoint);
@@ -207,13 +273,30 @@ internal sealed class TrueTypeGlyphs
     }
 
     // Returns true when the glyph is a composite and a frame was pushed; a simple glyph is appended to the points and false returned.
-    private static bool BeginGlyph(PointBuffer pts, List<Frame> stack, int glyphId, ReadOnlySpan<byte> data, Frame placement)
+    private bool BeginGlyph(PointBuffer pts, List<Frame> stack, int glyphId, ReadOnlySpan<byte> data, Frame placement, bool isRoot)
     {
         short contours = Be.I16(data, 0);
         if (contours >= 0)
         {
-            ReadSimple(pts, data, contours);
+            ReadSimple(pts, data, contours, glyphId, isRoot);
             return false;
+        }
+
+        if (_gvar is not null)
+        {
+            // A composite's variable points are its component offsets, then the four phantom points.
+            int n = CountComponents(data);
+            var dx = new float[n + 4];
+            var dy = new float[n + 4];
+            if (_gvar.GetDeltas(glyphId, _coords, default, default, default, dx, dy))
+            {
+                placement.OffsetDx = dx;
+                placement.OffsetDy = dy;
+                if (isRoot)
+                {
+                    pts.SetPhantom(dx[n], dx[n + 1]);
+                }
+            }
         }
 
         placement.GlyphId = glyphId;
@@ -278,11 +361,38 @@ internal sealed class TrueTypeGlyphs
         }
     }
 
-    private static void ReadSimple(PointBuffer pts, ReadOnlySpan<byte> d, int contours)
+    private static int CountComponents(ReadOnlySpan<byte> d)
+    {
+        int p = 10;
+        int count = 0;
+        while (true)
+        {
+            if (++count > MaxComponents)
+            {
+                throw new FontFormatException("A composite glyph has too many components.");
+            }
+
+            int flags = Be.U16(d, p);
+            p += 4 + ((flags & 1) != 0 ? 4 : 2);
+            p += (flags & 0x8) != 0 ? 2 : (flags & 0x40) != 0 ? 4 : (flags & 0x80) != 0 ? 8 : 0;
+            if ((flags & 0x20) == 0)
+            {
+                return count;
+            }
+        }
+    }
+
+    private void ReadSimple(PointBuffer pts, ReadOnlySpan<byte> d, int contours, int glyphId, bool isRoot)
     {
         int p = 10;
         if (contours == 0)
         {
+            // No outline, but the phantom points still move (a space gets wider with the weight).
+            if (_gvar is not null)
+            {
+                ApplyVariations(pts, glyphId, pts.Count, 0, isRoot, d, 0);
+            }
+
             return;
         }
 
@@ -376,6 +486,37 @@ internal sealed class TrueTypeGlyphs
         }
 
         pts.Count = basePoint + count;
+        if (_gvar is not null)
+        {
+            ApplyVariations(pts, glyphId, basePoint, count, isRoot, d, contours);
+        }
+    }
+
+    private void ApplyVariations(PointBuffer pts, int glyphId, int basePoint, int count, bool isRoot, ReadOnlySpan<byte> d, int contours)
+    {
+        var dx = new float[count + 4];
+        var dy = new float[count + 4];
+        var ends = new int[contours];
+        for (int i = 0; i < contours; i++)
+        {
+            ends[i] = Be.U16(d, 10 + (2 * i));
+        }
+
+        if (!_gvar!.GetDeltas(glyphId, _coords, pts.X.AsSpan(basePoint, count), pts.Y.AsSpan(basePoint, count), ends, dx, dy))
+        {
+            return;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            pts.X[basePoint + i] += dx[i];
+            pts.Y[basePoint + i] += dy[i];
+        }
+
+        if (isRoot)
+        {
+            pts.SetPhantom(dx[count], dx[count + 1]);
+        }
     }
 
     private sealed class PointBuffer
@@ -389,6 +530,19 @@ internal sealed class TrueTypeGlyphs
         public bool[] OnCurve { get; private set; } = new bool[64];
 
         public int Count { get; set; }
+
+        public bool HavePhantom { get; private set; }
+
+        public float Pp1Dx { get; private set; }
+
+        public float Pp2Dx { get; private set; }
+
+        public void SetPhantom(float left, float right)
+        {
+            HavePhantom = true;
+            Pp1Dx = left;
+            Pp2Dx = right;
+        }
 
         public int ContourCount { get; private set; }
 
