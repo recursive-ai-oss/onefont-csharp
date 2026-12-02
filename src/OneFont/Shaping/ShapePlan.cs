@@ -91,6 +91,12 @@ internal abstract class ScriptShaper
     /// </summary>
     public virtual bool KeepsJoiners => false;
 
+    /// <summary>
+    /// True when a glyph the font's GDEF classes as a mark loses its advance after positioning. The generic and Arabic shapers do;
+    /// the syllable shapers (Indic, Universal Shaping Engine) and Thai keep what the font and their own features give a mark.
+    /// </summary>
+    public virtual bool ZeroesGdefMarks => false;
+
     /// <summary>Whether the feature is on unless the user says otherwise.</summary>
     public abstract bool DefaultOn(uint tag);
 
@@ -186,6 +192,8 @@ internal static class Tag
 /// <summary>Horizontal left-to-right text in the simple scripts: ccmp and locl first, then the other default substitutions, then positioning.</summary>
 internal sealed class GenericShaper : ScriptShaper
 {
+    public override bool ZeroesGdefMarks => true;
+
     public static readonly GenericShaper Instance = new();
 
     private static readonly uint[][] Stages =

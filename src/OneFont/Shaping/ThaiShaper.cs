@@ -62,14 +62,14 @@ internal sealed class ThaiShaper : ScriptShaper
 
             // Tone marks directly before the sara am: the nikhahit goes in front of them.
             int at = buffer.Count;
-            while (at > 0 && buffer.Info[at - 1].CodePoint >= _firstTone && buffer.Info[at - 1].CodePoint <= _lastTone)
+            while (at > 0 && buffer[at - 1].CodePoint >= _firstTone && buffer[at - 1].CodePoint <= _lastTone)
             {
                 at--;
             }
 
-            GlyphInfo nik = SyllableSupport.MakeInfo(face, _nikhahit, at < buffer.Count ? buffer.Info[at].Cluster : clusters[k], 0);
+            GlyphInfo nik = SyllableSupport.MakeInfo(face, _nikhahit, at < buffer.Count ? buffer[at].Cluster : clusters[k], 0);
             buffer.Insert(at, 1);
-            buffer.Info[at] = nik;
+            buffer[at] = nik;
             buffer.Add(SyllableSupport.MakeInfo(face, _saraAa, clusters[k], 0));
         }
 

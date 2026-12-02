@@ -218,16 +218,17 @@ public class ShapingEngineTests
     }
 
     [Fact]
-    public void ALaterRecordSeesPositionsMovedByAnEarlierNestedInsertion()
+    public void ALaterRecordCountsItsIndexThroughTheGrownRun()
     {
-        // 1 2 3: first record doubles glyph 2 (lookup 1), second turns glyph 3 into 30 (lookup 2). The 3 has moved one place right.
+        // 1 2 3: the first record doubles glyph 2 (lookup 1), giving 1 2 2 3. The second record has sequence index 2 and applies
+        // lookup 2 (single 2 to 20) to the run as it now stands, so it lands on the second 2, not on the 3 that moved right.
         LookupSpec[] lookups =
         [
             new(5, 0, Context3([[1], [2], [3]], (1, 1), (2, 2))),
             new(2, 0, Multiple(2, [2, 2])),
-            Single1(3, 27),
+            Single1(2, 18),
         ];
-        Assert.Equal([1, 2, 2, 30], Ids(Shape(GsubFont(lookups), [1, 2, 3])));
+        Assert.Equal([1, 2, 20, 3], Ids(Shape(GsubFont(lookups), [1, 2, 3])));
     }
 
     [Fact]
