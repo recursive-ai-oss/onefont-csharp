@@ -4,7 +4,7 @@ using OneFont.Fonts;
 namespace OneFont;
 
 /// <summary>
-/// One face of a font file: TrueType (<c>glyf</c>) or OpenType with CFF outlines. A face gives metrics, the character map, advances and
+/// One face of a font file: TrueType (<c>glyf</c>) or OpenType with CFF or CFF2 outlines. A face gives metrics, the character map, advances and
 /// outlines, and is what <see cref="TextShaping"/> shapes with. Faces are immutable and safe to use from several threads.
 /// </summary>
 /// <remarks>
@@ -12,7 +12,7 @@ namespace OneFont;
 /// Malformed data raises <see cref="FontFormatException"/> when it is read; layout tables (GSUB, GPOS, GDEF, <c>kern</c>) with an unusable
 /// header are ignored and the font then shapes with plain advances. WOFF and WOFF2 fonts are not supported.
 /// <para>
-/// A variable TrueType font loads at its default instance, exactly as before. <see cref="WithVariations(ReadOnlySpan{FontVariation})"/> and
+/// A variable font (TrueType or CFF2) loads at its default instance, exactly as before. <see cref="WithVariations(ReadOnlySpan{FontVariation})"/> and
 /// <see cref="WithNamedInstance(int)"/> return another face over the same bytes whose outlines, advances, metrics and shaping come from the
 /// chosen instance. Damaged variation tables are ignored (the font then behaves as if it were not variable) or, where they are read per
 /// glyph, leave that glyph's values at the default.
@@ -33,7 +33,7 @@ public sealed class FontFace
     private ReadOnlyCollection<FontAxis>? _axes;
     private ReadOnlyCollection<FontNamedInstance>? _instances;
 
-    /// <summary>Gets whether the font has variation axes (a usable <c>fvar</c> table). Only <c>glyf</c> outlines vary; see <see cref="WithVariations(ReadOnlySpan{FontVariation})"/>.</summary>
+    /// <summary>Gets whether the font has variation axes (a usable <c>fvar</c> table). Both <c>glyf</c> and CFF2 outlines vary; see <see cref="WithVariations(ReadOnlySpan{FontVariation})"/>.</summary>
     public bool IsVariable => _data.Space is not null;
 
     /// <summary>Gets the variation axes, in the font's order; empty for a font that is not variable.</summary>
@@ -80,8 +80,8 @@ public sealed class FontFace
     /// <remarks>
     /// Outlines of <c>glyf</c> fonts (<c>gvar</c>), advances and bearings (<c>HVAR</c>, else the glyph phantom points), font-wide metrics
     /// (<c>MVAR</c>), GPOS value and anchor deltas (GDEF variation store) and GSUB/GPOS <c>FeatureVariations</c> all follow the instance.
-    /// CFF2 outlines (<c>blend</c> and <c>vsindex</c>) vary too. Not applied: <c>avar</c> version 2 mappings, <c>cvar</c> and hinting, vertical metrics (<c>VVAR</c>), and
-    /// variation indices in GDEF ligature carets; see docs/shaping.md.
+    /// CFF2 outlines (<c>blend</c> and <c>vsindex</c>) vary too. Not applied: <c>avar</c> version 2 mappings, <c>cvar</c> and hinting, vertical metrics (<c>VVAR</c>),
+    /// variation indices in GDEF ligature carets, <c>STAT</c>, and <c>FeatureVariations</c> conditions other than axis ranges; see docs/shaping.md.
     /// </remarks>
     public FontFace WithVariations(params ReadOnlySpan<FontVariation> variations)
     {
