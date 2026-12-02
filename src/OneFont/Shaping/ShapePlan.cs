@@ -323,22 +323,23 @@ internal sealed class OtFace
 
     private readonly ConcurrentDictionary<(uint, uint, FeatureSet, ScriptShaper, bool), ShapePlan> _plans = new();
 
-    public OtFace(Dictionary<uint, ReadOnlyMemory<byte>> tables, int numGlyphs)
+    public OtFace(Dictionary<uint, ReadOnlyMemory<byte>> tables, int numGlyphs, float[]? coordinates = null)
     {
         NumGlyphs = numGlyphs;
+        float[] coords = coordinates ?? [];
         if (tables.TryGetValue(Be.Tag("GDEF"), out ReadOnlyMemory<byte> gdef))
         {
-            Gdef = Gdef.Create(gdef);
+            Gdef = Gdef.Create(gdef, coords);
         }
 
         if (tables.TryGetValue(Be.Tag("GSUB"), out ReadOnlyMemory<byte> gsub))
         {
-            Gsub = LayoutTable.Create(gsub, isGpos: false);
+            Gsub = LayoutTable.Create(gsub, isGpos: false, coords);
         }
 
         if (tables.TryGetValue(Be.Tag("GPOS"), out ReadOnlyMemory<byte> gpos))
         {
-            Gpos = LayoutTable.Create(gpos, isGpos: true);
+            Gpos = LayoutTable.Create(gpos, isGpos: true, coords);
         }
     }
 

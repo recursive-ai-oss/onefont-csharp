@@ -8,6 +8,7 @@ namespace OneFont.Fonts;
 internal sealed class CffGlyphs
 {
     private const int MaxStack = 96;
+    private const int MaxStackV2 = 513;
     private const int MaxCallDepth = 10;
     private const int MaxOperators = 400_000;
     private const int MaxFontDicts = 256;
@@ -17,40 +18,66 @@ internal sealed class CffGlyphs
     private readonly Index _globalSubrs;
     private readonly FontDict[] _fontDicts;
     private readonly ReadOnlyMemory<byte> _fdSelect;
+    private readonly bool _isV2;
+    private readonly ItemVariationStore? _store;
+    private readonly float[] _coords = [];
 
-    public CffGlyphs(ReadOnlyMemory<byte> cff)
+    /// <summary>Reads a <c>CFF </c> table (version 1) or, with <paramref name="isV2"/>, a <c>CFF2</c> table, whose <c>blend</c> operators are evaluated at <paramref name="coords"/> (empty: the default instance).</summary>
+    public CffGlyphs(ReadOnlyMemory<byte> cff, bool isV2 = false, float[]? coords = null)
     {
         _data = cff;
+        _isV2 = isV2;
         ReadOnlySpan<byte> d = cff.Span;
-        if (Be.U8(d, 0) != 1)
+        if (Be.U8(d, 0) != (isV2 ? 2 : 1))
         {
-            throw new FontFormatException("Only CFF version 1 is supported.");
+            throw new FontFormatException(isV2 ? "Only CFF2 version 2 is supported." : "Only CFF version 1 is supported.");
         }
 
         int hdrSize = Be.U8(d, 2);
-        Index nameIndex = Index.Read(d, hdrSize, out int pos);
-        _ = nameIndex;
-        Index topIndex = Index.Read(d, pos, out pos);
-        Index.Read(d, pos, out pos);
-        _globalSubrs = Index.Read(d, pos, out _);
-        if (topIndex.Count < 1)
+        Dictionary<int, double[]> top;
+        if (isV2)
         {
-            throw new FontFormatException("The CFF font has no top dictionary.");
+            // CFF2 (OpenType 1.9, "CFF2 table"): the top dictionary follows the header directly, then the global subroutines; no name, string or
+            // top-dictionary INDEX, and every INDEX has a 32-bit count.
+            int topLength = Be.U16(d, 3);
+            top = ParseDict(Be.Slice(d, hdrSize, topLength), isV2: true);
+            _globalSubrs = Index.Read(d, checked(hdrSize + topLength), out _, wide: true);
+            if (top.TryGetValue(24, out double[]? vs) && vs.Length > 0)
+            {
+                // The variation store is preceded by its 16-bit length.
+                int vsOff = ToOffset(vs[0]);
+                int len = Be.U16(d, vsOff);
+                _store = ItemVariationStore.Create(cff[..Math.Min(cff.Length, vsOff + 2 + len)], vsOff + 2);
+                _coords = coords is { Length: > 0 } && _store is not null && coords.Length == _store.AxisCount ? coords : new float[_store?.AxisCount ?? 0];
+            }
+        }
+        else
+        {
+            Index nameIndex = Index.Read(d, hdrSize, out int pos);
+            _ = nameIndex;
+            Index topIndex = Index.Read(d, pos, out pos);
+            Index.Read(d, pos, out pos);
+            _globalSubrs = Index.Read(d, pos, out _);
+            if (topIndex.Count < 1)
+            {
+                throw new FontFormatException("The CFF font has no top dictionary.");
+            }
+
+            top = ParseDict(topIndex.Get(d, 0));
         }
 
-        Dictionary<int, double[]> top = ParseDict(topIndex.Get(d, 0));
         if (!top.TryGetValue(17, out double[]? cs) || cs.Length < 1)
         {
             throw new FontFormatException("The CFF font has no CharStrings.");
         }
 
-        _charStrings = Index.Read(d, ToOffset(cs[0]), out _);
+        _charStrings = Index.Read(d, ToOffset(cs[0]), out _, wide: isV2);
         NumGlyphs = _charStrings.Count;
 
         if (top.TryGetValue(0x0C24, out double[]? fdArray) && fdArray.Length > 0)
         {
             // CID-keyed: one private dictionary per font dict, glyphs choose theirs through FDSelect.
-            Index fds = Index.Read(d, ToOffset(fdArray[0]), out _);
+            Index fds = Index.Read(d, ToOffset(fdArray[0]), out _, wide: isV2);
             if (fds.Count == 0 || fds.Count > MaxFontDicts)
             {
                 throw new FontFormatException("The CFF font dictionary array is invalid.");
@@ -59,13 +86,19 @@ internal sealed class CffGlyphs
             _fontDicts = new FontDict[fds.Count];
             for (int i = 0; i < fds.Count; i++)
             {
-                Dictionary<int, double[]> fd = ParseDict(fds.Get(d, i));
-                _fontDicts[i] = ReadPrivate(d, fd);
+                Dictionary<int, double[]> fd = ParseDict(fds.Get(d, i), isV2);
+                _fontDicts[i] = ReadPrivate(d, fd, isV2);
             }
 
             if (!top.TryGetValue(0x0C25, out double[]? fdSel) || fdSel.Length < 1)
             {
-                throw new FontFormatException("A CID-keyed CFF font has no FDSelect.");
+                if (!isV2)
+                {
+                    throw new FontFormatException("A CID-keyed CFF font has no FDSelect.");
+                }
+
+                // CFF2 without an FDSelect: every glyph uses the first font dictionary.
+                return;
             }
 
             int selOff = ToOffset(fdSel[0]);
@@ -79,7 +112,12 @@ internal sealed class CffGlyphs
         }
         else
         {
-            _fontDicts = [ReadPrivate(d, top)];
+            if (isV2)
+            {
+                throw new FontFormatException("The CFF2 font has no font dictionary array.");
+            }
+
+            _fontDicts = [ReadPrivate(d, top, false)];
             _fdSelect = default;
         }
     }
@@ -112,6 +150,27 @@ internal sealed class CffGlyphs
         if (s[0] == 0)
         {
             fd = Be.U8(s, 1 + glyph);
+        }
+        else if (s[0] == 4)
+        {
+            // Format 4 (CFF2): 32-bit range count, 32-bit first glyphs and 16-bit font dictionary numbers.
+            uint nRanges = Be.U32(s, 1);
+            long lo = 0, hi = (long)nRanges - 1;
+            fd = 0;
+            while (lo <= hi)
+            {
+                long mid = (lo + hi) >> 1;
+                uint first = Be.U32(s, (int)(5 + (mid * 6)));
+                if (first <= glyph)
+                {
+                    fd = Be.U16(s, (int)(9 + (mid * 6)));
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
         }
         else
         {
@@ -162,7 +221,7 @@ internal sealed class CffGlyphs
         }
     }
 
-    private static FontDict ReadPrivate(ReadOnlySpan<byte> d, Dictionary<int, double[]> dict)
+    private static FontDict ReadPrivate(ReadOnlySpan<byte> d, Dictionary<int, double[]> dict, bool isV2)
     {
         var fd = new FontDict();
         if (!dict.TryGetValue(18, out double[]? priv) || priv.Length < 2)
@@ -173,7 +232,12 @@ internal sealed class CffGlyphs
         int size = ToOffset(priv[0]);
         int off = ToOffset(priv[1]);
         ReadOnlySpan<byte> pd = Be.Slice(d, off, size);
-        Dictionary<int, double[]> p = ParseDict(pd);
+        Dictionary<int, double[]> p = ParseDict(pd, isV2);
+        if (isV2 && p.TryGetValue(22, out double[]? vsi) && vsi.Length > 0)
+        {
+            fd.VsIndex = (int)Math.Clamp(vsi[0], 0, 65535);
+        }
+
         if (p.TryGetValue(20, out double[]? dw) && dw.Length > 0)
         {
             fd.DefaultWidth = (float)dw[0];
@@ -186,7 +250,7 @@ internal sealed class CffGlyphs
 
         if (p.TryGetValue(19, out double[]? sub) && sub.Length > 0)
         {
-            fd.LocalSubrs = Index.Read(d, checked(off + ToOffset(sub[0])), out _);
+            fd.LocalSubrs = Index.Read(d, checked(off + ToOffset(sub[0])), out _, wide: isV2);
         }
 
         return fd;
@@ -203,7 +267,7 @@ internal sealed class CffGlyphs
     }
 
     // DICT data (TN 5176 section 4): operands then an operator. Keys are the operator, with escaped ones as 0x0C00 | second byte.
-    private static Dictionary<int, double[]> ParseDict(ReadOnlySpan<byte> d)
+    private static Dictionary<int, double[]> ParseDict(ReadOnlySpan<byte> d, bool isV2 = false)
     {
         var result = new Dictionary<int, double[]>();
         var operands = new List<double>(8);
@@ -211,7 +275,7 @@ internal sealed class CffGlyphs
         while (p < d.Length)
         {
             int b = d[p++];
-            if (b <= 21)
+            if (b <= 21 || (isV2 && b <= 24))
             {
                 int op = b;
                 if (b == 12)
@@ -253,7 +317,7 @@ internal sealed class CffGlyphs
                 throw new FontFormatException("Invalid CFF dictionary byte.");
             }
 
-            if (operands.Count > 64)
+            if (operands.Count > (isV2 ? 513 : 64))
             {
                 throw new FontFormatException("A CFF dictionary operand list is too long.");
             }
@@ -301,6 +365,7 @@ internal sealed class CffGlyphs
     private sealed class FontDict
     {
         public Index LocalSubrs;
+        public int VsIndex;
         public float DefaultWidth;
         public float NominalWidth;
     }
@@ -322,22 +387,30 @@ internal sealed class CffGlyphs
 
         public int Count { get; }
 
-        public static Index Read(ReadOnlySpan<byte> d, int pos, out int end)
+        public static Index Read(ReadOnlySpan<byte> d, int pos, out int end, bool wide = false)
         {
-            int count = Be.U16(d, pos);
-            if (count == 0)
+            // CFF2 INDEXes count with 32 bits (OpenType 1.9, "CFF2 table"); a count that cannot fit in the data is rejected below.
+            uint wideCount = wide ? Be.U32(d, pos) : Be.U16(d, pos);
+            int head = wide ? 4 : 2;
+            if (wideCount > int.MaxValue / 8)
             {
-                end = pos + 2;
-                return new Index(0, 1, pos + 2, pos + 2);
+                throw new FontFormatException("A CFF INDEX has too many entries.");
             }
 
-            int offSize = Be.U8(d, pos + 2);
+            int count = (int)wideCount;
+            if (count == 0)
+            {
+                end = pos + head;
+                return new Index(0, 1, pos + head, pos + head);
+            }
+
+            int offSize = Be.U8(d, pos + head);
             if (offSize < 1 || offSize > 4)
             {
                 throw new FontFormatException("Invalid CFF INDEX offset size.");
             }
 
-            long offsetsPos = pos + 3L;
+            long offsetsPos = pos + head + 1L;
             long dataStart = offsetsPos + ((count + 1L) * offSize) - 1;
             if (dataStart > d.Length)
             {
@@ -400,19 +473,23 @@ internal sealed class CffGlyphs
         private int _hints;
         private bool _widthDone;
         private int _ops;
+        private int _vsIndex;
+        private float[] _scalars = [];
+        private int _scalarCount = -1;
 
         public Interpreter(CffGlyphs font, FontDict fd)
         {
             _font = font;
             _fd = fd;
             _out = new OutlineBuilder();
-            _stack = new float[MaxStack];
+            _stack = new float[font._isV2 ? MaxStackV2 : MaxStack];
             _transient = new float[32];
             _sp = 0;
             _x = _y = 0;
             _hints = 0;
-            _widthDone = false;
+            _widthDone = font._isV2;
             _ops = 0;
+            _vsIndex = fd.VsIndex;
         }
 
         public GlyphOutline Run(ReadOnlyMemory<byte> code)
@@ -581,6 +658,12 @@ internal sealed class CffGlyphs
                     case 12:
                         Escape(c, ref pos[depth]);
                         break;
+                    case 15 when _font._isV2:
+                        VsIndex();
+                        break;
+                    case 16 when _font._isV2:
+                        Blend();
+                        break;
                     default:
                         // Reserved operators clear the stack, as the spec asks decoders to do.
                         _sp = 0;
@@ -592,9 +675,84 @@ internal sealed class CffGlyphs
             return _out.Build();
         }
 
+        // CFF2 vsindex: picks the ItemVariationData whose regions the following blend operators use.
+        private void VsIndex()
+        {
+            if (_sp < 1)
+            {
+                throw new FontFormatException("A vsindex operator has no operand.");
+            }
+
+            int v = (int)_stack[--_sp];
+            if (v < 0)
+            {
+                throw new FontFormatException("A vsindex operand is negative.");
+            }
+
+            _vsIndex = v;
+            _scalarCount = -1;
+        }
+
+        // CFF2 blend (OpenType 1.9, "CFF2 CharString operators"): n default operands, then k deltas for each of them, one per region of
+        // the current ItemVariationData. Leaves the n varied values where the defaults were.
+        private void Blend()
+        {
+            if (_sp < 1)
+            {
+                throw new FontFormatException("A blend operator has no operand.");
+            }
+
+            int n = (int)_stack[--_sp];
+            if (n < 0 || n > _stack.Length)
+            {
+                throw new FontFormatException("A blend operator has an invalid count.");
+            }
+
+            if (_scalarCount < 0)
+            {
+                if (_font._store is null)
+                {
+                    throw new FontFormatException("A blend operator needs a variation store.");
+                }
+
+                if (_scalars.Length == 0)
+                {
+                    _scalars = new float[_stack.Length];
+                }
+
+                _scalarCount = _font._store.RegionScalars(_vsIndex, _font._coords, _scalars);
+                if (_scalarCount < 0)
+                {
+                    throw new FontFormatException("A vsindex selects no variation data.");
+                }
+            }
+
+            int k = _scalarCount;
+            long need = n + ((long)n * k);
+            if (need > _sp)
+            {
+                throw new FontFormatException("A blend operator has too few operands.");
+            }
+
+            int first = _sp - (int)need;
+            for (int i = 0; i < n; i++)
+            {
+                float v = _stack[first + i];
+                int deltas = first + n + (i * k);
+                for (int j = 0; j < k; j++)
+                {
+                    v += _scalars[j] * _stack[deltas + j];
+                }
+
+                _stack[first + i] = v;
+            }
+
+            _sp = first + n;
+        }
+
         private void Push(float v)
         {
-            if (_sp >= MaxStack)
+            if (_sp >= _stack.Length)
             {
                 throw new FontFormatException("The charstring operand stack overflowed.");
             }

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using OneFont.Fonts;
 
 namespace OneFont;
@@ -10,6 +11,12 @@ namespace OneFont;
 /// A face reads the font's tables lazily from the byte array it was loaded from, so the array must not change while the face is in use.
 /// Malformed data raises <see cref="FontFormatException"/> when it is read; layout tables (GSUB, GPOS, GDEF, <c>kern</c>) with an unusable
 /// header are ignored and the font then shapes with plain advances. WOFF, WOFF2 and CFF2 fonts are not supported.
+/// <para>
+/// A variable TrueType font loads at its default instance, exactly as before. <see cref="WithVariations(ReadOnlySpan{FontVariation})"/> and
+/// <see cref="WithNamedInstance(int)"/> return another face over the same bytes whose outlines, advances, metrics and shaping come from the
+/// chosen instance. Damaged variation tables are ignored (the font then behaves as if it were not variable) or, where they are read per
+/// glyph, leave that glyph's values at the default.
+/// </para>
 /// </remarks>
 public sealed class FontFace
 {
@@ -22,6 +29,199 @@ public sealed class FontFace
     }
 
     internal FontData Data => _data;
+
+    private ReadOnlyCollection<FontAxis>? _axes;
+    private ReadOnlyCollection<FontNamedInstance>? _instances;
+
+    /// <summary>Gets whether the font has variation axes (a usable <c>fvar</c> table). Only <c>glyf</c> outlines vary; see <see cref="WithVariations(ReadOnlySpan{FontVariation})"/>.</summary>
+    public bool IsVariable => _data.Space is not null;
+
+    /// <summary>Gets the variation axes, in the font's order; empty for a font that is not variable.</summary>
+    public IReadOnlyList<FontAxis> Axes => _axes ??= BuildAxes();
+
+    /// <summary>Gets the named instances the font declares; empty for a font that is not variable.</summary>
+    public IReadOnlyList<FontNamedInstance> NamedInstances => _instances ??= BuildInstances();
+
+    /// <summary>Gets the user-space value of every axis for this face (the defaults when no variations were set); empty for a font that is not variable.</summary>
+    public IReadOnlyList<FontVariation> Variations
+    {
+        get
+        {
+            if (_data.Space is not { } space || _data.UserValues is not { } user)
+            {
+                return [];
+            }
+
+            var list = new FontVariation[user.Length];
+            for (int i = 0; i < list.Length; i++)
+            {
+                list[i] = new FontVariation(TagString(space.Axes[i].Tag), user[i]);
+            }
+
+            return list;
+        }
+    }
+
+    /// <summary>
+    /// Gets the normalized coordinates of this face, one per axis, in -1 to 1 as OpenType defines them: the user value mapped around the
+    /// axis's default, then through <c>avar</c>, rounded to the 2.14 grid the variation tables use. Empty at the default instance.
+    /// This is the low-level view; most callers use <see cref="WithVariations(ReadOnlySpan{FontVariation})"/>.
+    /// </summary>
+    /// <returns>A copy of the coordinates.</returns>
+    public float[] GetNormalizedCoordinates() => (float[])_data.Coordinates.Clone();
+
+    /// <summary>
+    /// Returns the face at the given axis values. Every axis starts at its default (earlier calls are not accumulated), then each value is
+    /// set, so the result depends only on the arguments. Values are clamped to the axis's range, a later value for a tag wins, tags the
+    /// font has no axis for and values that are not finite numbers are ignored. The result shares the font bytes and has its own caches.
+    /// </summary>
+    /// <param name="variations">The values to set.</param>
+    /// <returns>The instance; this face itself when the font is not variable or the values give the default instance.</returns>
+    /// <remarks>
+    /// Outlines of <c>glyf</c> fonts (<c>gvar</c>), advances and bearings (<c>HVAR</c>, else the glyph phantom points), font-wide metrics
+    /// (<c>MVAR</c>), GPOS value and anchor deltas (GDEF variation store) and GSUB/GPOS <c>FeatureVariations</c> all follow the instance.
+    /// CFF2 fonts are not supported and fail to load, as before.
+    /// </remarks>
+    public FontFace WithVariations(ReadOnlySpan<FontVariation> variations)
+    {
+        if (_data.Space is not { } space)
+        {
+            return this;
+        }
+
+        float[] user = new float[space.Axes.Length];
+        for (int i = 0; i < user.Length; i++)
+        {
+            user[i] = space.Axes[i].Default;
+        }
+
+        foreach (FontVariation v in variations)
+        {
+            if (v.Tag is null || v.Tag.Length != 4 || !float.IsFinite(v.Value))
+            {
+                continue;
+            }
+
+            int axis = space.IndexOf(ParseTag(v.Tag));
+            if (axis >= 0)
+            {
+                user[axis] = Math.Clamp(v.Value, space.Axes[axis].Minimum, space.Axes[axis].Maximum);
+            }
+        }
+
+        return Derive(user);
+    }
+
+    /// <summary>Returns the face at the given axis values; see <see cref="WithVariations(ReadOnlySpan{FontVariation})"/>. Takes a dictionary of tag to value directly.</summary>
+    /// <param name="variations">Axis tag and user-space value pairs.</param>
+    /// <returns>The instance.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="variations"/> is <see langword="null"/>.</exception>
+    public FontFace WithVariations(IEnumerable<KeyValuePair<string, float>> variations)
+    {
+        ArgumentNullException.ThrowIfNull(variations);
+        var list = new List<FontVariation>();
+        foreach (KeyValuePair<string, float> kv in variations)
+        {
+            list.Add(new FontVariation(kv.Key, kv.Value));
+        }
+
+        return WithVariations(list.ToArray());
+    }
+
+    /// <summary>Returns the face at one of the font's named instances.</summary>
+    /// <param name="index">The index into <see cref="NamedInstances"/>.</param>
+    /// <returns>The instance; this face itself when the instance is the default one.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is not an index of <see cref="NamedInstances"/>.</exception>
+    public FontFace WithNamedInstance(int index)
+    {
+        InstanceRecord[] records = _data.Space?.Instances ?? [];
+        if ((uint)index >= (uint)records.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index), "The font has no named instance with this index.");
+        }
+
+        VariationSpace space = _data.Space!;
+        float[] user = (float[])records[index].Coordinates.Clone();
+        for (int i = 0; i < user.Length; i++)
+        {
+            user[i] = Math.Clamp(user[i], space.Axes[i].Minimum, space.Axes[i].Maximum);
+        }
+
+        return Derive(user);
+    }
+
+    /// <summary>Returns the face at the named instance with this name (compared ignoring case; the first match wins).</summary>
+    /// <param name="name">The instance name, such as <c>Bold</c>.</param>
+    /// <returns>The instance.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The font has no named instance with this name.</exception>
+    public FontFace WithNamedInstance(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        IReadOnlyList<FontNamedInstance> all = NamedInstances;
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (string.Equals(all[i].Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return WithNamedInstance(i);
+            }
+        }
+
+        throw new ArgumentException("The font has no named instance with this name.", nameof(name));
+    }
+
+    private FontFace Derive(float[] user)
+    {
+        FontData next = _data.WithUserValues(user);
+        return ReferenceEquals(next, _data) ? this : new FontFace(next);
+    }
+
+    private ReadOnlyCollection<FontAxis> BuildAxes()
+    {
+        if (_data.Space is not { } space)
+        {
+            return new ReadOnlyCollection<FontAxis>([]);
+        }
+
+        var list = new List<FontAxis>(space.Axes.Length);
+        foreach (AxisRecord a in space.Axes)
+        {
+            list.Add(new FontAxis(TagString(a.Tag), a.Name, a.Minimum, a.Default, a.Maximum, a.IsHidden));
+        }
+
+        return list.AsReadOnly();
+    }
+
+    private ReadOnlyCollection<FontNamedInstance> BuildInstances()
+    {
+        if (_data.Space is not { } space)
+        {
+            return new ReadOnlyCollection<FontNamedInstance>([]);
+        }
+
+        var list = new List<FontNamedInstance>(space.Instances.Length);
+        for (int i = 0; i < space.Instances.Length; i++)
+        {
+            InstanceRecord r = space.Instances[i];
+            var coords = new FontVariation[r.Coordinates.Length];
+            for (int a = 0; a < coords.Length; a++)
+            {
+                coords[a] = new FontVariation(TagString(space.Axes[a].Tag), r.Coordinates[a]);
+            }
+
+            list.Add(new FontNamedInstance(r.Name ?? FormattableString.Invariant($"Instance {i}"), r.PostScriptName, FontNamedInstance.Wrap(coords)));
+        }
+
+        return list.AsReadOnly();
+    }
+
+    private static string TagString(uint tag) => string.Create(4, tag, static (span, t) =>
+    {
+        span[0] = (char)(t >> 24);
+        span[1] = (char)((t >> 16) & 0xFF);
+        span[2] = (char)((t >> 8) & 0xFF);
+        span[3] = (char)(t & 0xFF);
+    });
 
     /// <summary>Gets how many faces a font file holds: 1 for a plain TrueType or OpenType file, the collection's count for a TrueType Collection.</summary>
     /// <param name="fontData">The bytes of a <c>.ttf</c>, <c>.otf</c> or <c>.ttc</c> file.</param>

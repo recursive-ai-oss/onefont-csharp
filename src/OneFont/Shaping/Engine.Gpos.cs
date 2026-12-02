@@ -9,11 +9,12 @@ internal sealed partial class Engine
     // A value record's size: two bytes per set bit among the eight format flags.
     private static int ValueSize(int format) => 2 * int.PopCount(format & 0xFF);
 
-    // Adds a value record to a glyph's placement. Device and variation-index tables (flags 0x10 to 0x80) depend on the pixel size
-    // or on a variable-font instance; text here is unhinted and a variable font draws its default instance, so they are skipped.
-    private void ApplyValue(ReadOnlySpan<byte> d, int p, int format, int i)
+    // Adds a value record to a glyph's placement. Device tables (flags 0x10 to 0x80) that depend on the pixel size are skipped, since text
+    // here is unhinted; a variation index inside one (deltaFormat 0x8000) adds the instance's delta (OpenType 1.9, "GPOS", "Device and
+    // VariationIndex tables"). Device offsets count from the start of the table that holds the record, <paramref name="parent"/>: the subtable, or the pair set in pair positioning format 1.
+    private void ApplyValue(ReadOnlySpan<byte> d, int parent, int p, int format, int i)
     {
-        if ((format & 0xF) == 0)
+        if ((format & 0xFF) == 0)
         {
             return;
         }
@@ -40,12 +41,73 @@ internal sealed partial class Engine
         if ((format & 8) != 0)
         {
             pos.YAdvance += Be.I16(d, p);
+            p += 2;
+        }
+
+        if (_gdef?.Variations is null || (format & 0xF0) == 0)
+        {
+            return;
+        }
+
+        for (int bit = 0x10, field = 0; bit <= 0x80; bit <<= 1, field++)
+        {
+            if ((format & bit) == 0)
+            {
+                continue;
+            }
+
+            int off = Be.U16(d, p);
+            p += 2;
+            if (off == 0 || !TryVariationDelta(d, parent + off, out float exact))
+            {
+                continue;
+            }
+
+            int delta = ItemVariationStore.RoundHalfUp(exact);
+
+            switch (field)
+            {
+                case 0:
+                    pos.XOffset += delta;
+                    break;
+                case 1:
+                    pos.YOffset += delta;
+                    break;
+                case 2:
+                    pos.XAdvance += delta;
+                    break;
+                default:
+                    pos.YAdvance += delta;
+                    break;
+            }
         }
     }
 
-    private static void ReadAnchor(ReadOnlySpan<byte> d, int anchor, out int x, out int y)
+    // A Device table whose deltaFormat is 0x8000 is a VariationIndex: outer and inner index into the GDEF variation store.
+    private bool TryVariationDelta(ReadOnlySpan<byte> d, int device, out float delta)
     {
-        // Formats 1 to 3 all start with the design-unit coordinates; format 2's contour point and format 3's device tables are not used.
+        delta = 0;
+        if (device > d.Length - 6 || Be.U16(d, device + 4) != 0x8000 || _gdef?.Variations is not { } store)
+        {
+            return false;
+        }
+
+        delta = store.Delta(Be.U16(d, device), Be.U16(d, device + 2), _gdef.Coordinates);
+        return true;
+    }
+
+    private void ReadAnchor(ReadOnlySpan<byte> d, int anchor, out int x, out int y)
+    {
+        ReadAnchorExact(d, anchor, out float fx, out float fy);
+        x = ItemVariationStore.RoundHalfUp(fx);
+        y = ItemVariationStore.RoundHalfUp(fy);
+    }
+
+    // The anchor with its variation deltas added but not yet rounded; attachments round the difference of two anchors once.
+    private void ReadAnchorExact(ReadOnlySpan<byte> d, int anchor, out float x, out float y)
+    {
+        // Formats 1 to 3 all start with the design-unit coordinates; format 2's contour point is not used. Format 3's device tables add
+        // variation deltas when they are variation indices.
         int format = Be.U16(d, anchor);
         if (format < 1 || format > 3)
         {
@@ -54,6 +116,20 @@ internal sealed partial class Engine
 
         x = Be.I16(d, anchor + 2);
         y = Be.I16(d, anchor + 4);
+        if (format == 3 && _gdef?.Variations is not null)
+        {
+            int xd = Be.U16(d, anchor + 6);
+            int yd = Be.U16(d, anchor + 8);
+            if (xd != 0 && TryVariationDelta(d, anchor + xd, out float dx))
+            {
+                x += dx;
+            }
+
+            if (yd != 0 && TryVariationDelta(d, anchor + yd, out float dy))
+            {
+                y += dy;
+            }
+        }
     }
 
     // Type 1
@@ -70,7 +146,7 @@ internal sealed partial class Engine
         int vf = Be.U16(d, sub + 4);
         if (format == 1)
         {
-            ApplyValue(d, sub + 6, vf, i);
+            ApplyValue(d, sub, sub + 6, vf, i);
             return true;
         }
 
@@ -82,7 +158,7 @@ internal sealed partial class Engine
                 return false;
             }
 
-            ApplyValue(d, sub + 8 + (size * ci), vf, i);
+            ApplyValue(d, sub, sub + 8 + (size * ci), vf, i);
             return true;
         }
 
@@ -114,6 +190,7 @@ internal sealed partial class Engine
         int s1 = ValueSize(vf1);
         int s2 = ValueSize(vf2);
         int rec;
+        int parent = sub;
         if (format == 1)
         {
             if (ci >= Be.U16(d, sub + 8))
@@ -134,6 +211,7 @@ internal sealed partial class Engine
                 throw Be.Truncated();
             }
 
+            parent = set;
             rec = -1;
             int lo = 0, hi = n - 1;
             while (lo <= hi)
@@ -182,8 +260,8 @@ internal sealed partial class Engine
             return false;
         }
 
-        ApplyValue(d, rec, vf1, i);
-        ApplyValue(d, rec + s1, vf2, j);
+        ApplyValue(d, parent, rec, vf1, i);
+        ApplyValue(d, parent, rec + s1, vf2, j);
         next = vf2 != 0 ? j + 1 : j;
         return true;
     }
@@ -293,7 +371,7 @@ internal sealed partial class Engine
         int classCount = Be.U16(d, sub + 6);
         int markArray = OtCommon.Offset16(d, sub, sub + 8);
         int baseArray = OtCommon.Offset16(d, sub, sub + 10);
-        if (!MarkAnchor(d, markArray, mi, classCount, out int mx, out int my, out int mclass))
+        if (!MarkAnchor(d, markArray, mi, classCount, out float mx, out float my, out int mclass))
         {
             return false;
         }
@@ -309,12 +387,12 @@ internal sealed partial class Engine
             return false;
         }
 
-        ReadAnchor(d, anchor, out int bx, out int by);
-        Attach(i, j, bx - mx, by - my);
+        ReadAnchorExact(d, anchor, out float bx, out float by);
+        Attach(i, j, ItemVariationStore.RoundHalfUp(bx - mx), ItemVariationStore.RoundHalfUp(by - my));
         return true;
     }
 
-    private static bool MarkAnchor(ReadOnlySpan<byte> d, int markArray, int mi, int classCount, out int x, out int y, out int mclass)
+    private bool MarkAnchor(ReadOnlySpan<byte> d, int markArray, int mi, int classCount, out float x, out float y, out int mclass)
     {
         x = y = mclass = 0;
         if (markArray == 0 || mi >= Be.U16(d, markArray))
@@ -335,7 +413,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        ReadAnchor(d, anchor, out x, out y);
+        ReadAnchorExact(d, anchor, out x, out y);
         return true;
     }
 
@@ -375,7 +453,7 @@ internal sealed partial class Engine
         int classCount = Be.U16(d, sub + 6);
         int markArray = OtCommon.Offset16(d, sub, sub + 8);
         int ligArray = OtCommon.Offset16(d, sub, sub + 10);
-        if (!MarkAnchor(d, markArray, mi, classCount, out int mx, out int my, out int mclass))
+        if (!MarkAnchor(d, markArray, mi, classCount, out float mx, out float my, out int mclass))
         {
             return false;
         }
@@ -406,8 +484,8 @@ internal sealed partial class Engine
             return false;
         }
 
-        ReadAnchor(d, anchor, out int bx, out int by);
-        Attach(i, j, bx - mx, by - my);
+        ReadAnchorExact(d, anchor, out float bx, out float by);
+        Attach(i, j, ItemVariationStore.RoundHalfUp(bx - mx), ItemVariationStore.RoundHalfUp(by - my));
         return true;
     }
 
@@ -456,7 +534,7 @@ internal sealed partial class Engine
         int classCount = Be.U16(d, sub + 6);
         int markArray = OtCommon.Offset16(d, sub, sub + 8);
         int baseArray = OtCommon.Offset16(d, sub, sub + 10);
-        if (!MarkAnchor(d, markArray, mi, classCount, out int mx, out int my, out int mclass))
+        if (!MarkAnchor(d, markArray, mi, classCount, out float mx, out float my, out int mclass))
         {
             return false;
         }
@@ -472,8 +550,8 @@ internal sealed partial class Engine
             return false;
         }
 
-        ReadAnchor(d, anchor, out int bx, out int by);
-        Attach(i, j, bx - mx, by - my);
+        ReadAnchorExact(d, anchor, out float bx, out float by);
+        Attach(i, j, ItemVariationStore.RoundHalfUp(bx - mx), ItemVariationStore.RoundHalfUp(by - my));
         return true;
     }
 

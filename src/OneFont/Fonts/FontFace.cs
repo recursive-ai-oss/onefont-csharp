@@ -18,10 +18,23 @@ internal sealed class FontData
     private readonly KernTable? _kern;
     private readonly ConcurrentDictionary<int, GlyphOutline> _outlines = new();
     private readonly ConcurrentDictionary<uint, int> _kerning = new();
+    private readonly HvarTable? _hvar;
+    private readonly int[]? _advanceCache;
+    private readonly int[]? _lsbCache;
 
-    private FontData(Dictionary<uint, ReadOnlyMemory<byte>> tables)
+    private FontData(Dictionary<uint, ReadOnlyMemory<byte>> tables, VariationSpace? space, float[]? coords, float[]? userValues)
     {
         _tables = tables;
+        Space = space;
+        if (space is not null)
+        {
+            UserValues = userValues ?? DefaultUserValues(space);
+            if (coords is not null && Array.Exists(coords, c => c != 0))
+            {
+                Coordinates = coords;
+            }
+        }
+
         ReadOnlySpan<byte> head = Table("head", required: true).Span;
         if (head.Length < 54)
         {
@@ -69,13 +82,19 @@ internal sealed class FontData
             _cff = new CffGlyphs(cff);
             NumGlyphs = Math.Max(NumGlyphs, 0);
         }
-        else if (_tables.ContainsKey(Be.Tag("CFF2")))
+        else if (_tables.TryGetValue(Be.Tag("CFF2"), out ReadOnlyMemory<byte> cff2))
         {
-            throw new FontFormatException("CFF2 outlines are not supported.");
+            _cff = new CffGlyphs(cff2, isV2: true, Coordinates);
         }
         else
         {
-            _glyf = new TrueTypeGlyphs(Table("glyf", required: true), Table("loca", required: true), locaFormat != 0, NumGlyphs);
+            GvarTable? gvar = null;
+            if (Coordinates.Length > 0 && _tables.TryGetValue(Be.Tag("gvar"), out ReadOnlyMemory<byte> gv))
+            {
+                gvar = GvarTable.Create(gv, space!.Axes.Length);
+            }
+
+            _glyf = new TrueTypeGlyphs(Table("glyf", required: true), Table("loca", required: true), locaFormat != 0, NumGlyphs, gvar, Coordinates);
         }
 
         int fsSelection = 0;
@@ -107,9 +126,32 @@ internal sealed class FontData
             }
         }
 
+        if (Coordinates.Length > 0)
+        {
+            if (_tables.TryGetValue(Be.Tag("HVAR"), out ReadOnlyMemory<byte> hv))
+            {
+                _hvar = HvarTable.Create(hv);
+            }
+
+            _advanceCache = new int[Math.Max(NumGlyphs, 1)];
+            _lsbCache = new int[Math.Max(NumGlyphs, 1)];
+            Array.Fill(_advanceCache, int.MinValue);
+            Array.Fill(_lsbCache, int.MinValue);
+            // The weight axis is the weight of this instance (CSS weights are the same 1 to 1000 scale as usWeightClass).
+            int wi = space!.IndexOf(Be.Tag("wght"));
+            if (wi >= 0)
+            {
+                WeightClass = Math.Clamp((int)MathF.Round(UserValues![wi]), 1, 1000);
+            }
+        }
+
         UseTypoMetrics = (fsSelection & 0x80) != 0;
         IsItalic = (fsSelection & 1) != 0 || (macStyle & 2) != 0;
         IsBold = (fsSelection & 0x20) != 0 || (macStyle & 1) != 0 || WeightClass >= 600;
+        if (Coordinates.Length > 0 && space!.IndexOf(Be.Tag("wght")) >= 0)
+        {
+            IsBold = WeightClass >= 600;
+        }
         if (WeightClass == 0)
         {
             WeightClass = IsBold ? 700 : 400;
@@ -130,14 +172,28 @@ internal sealed class FontData
         SubfamilyName = sub ?? (IsBold ? (IsItalic ? "Bold Italic" : "Bold") : (IsItalic ? "Italic" : "Regular"));
 
         // GSUB, GPOS and GDEF with an unusable header are ignored: the font then shapes with plain advances.
-        Layout = new OtFace(_tables, NumGlyphs);
+        Layout = new OtFace(_tables, NumGlyphs, Coordinates);
         if (_tables.TryGetValue(Be.Tag("kern"), out ReadOnlyMemory<byte> kern))
         {
             _kern = KernTable.Create(kern);
         }
+
+        if (Coordinates.Length > 0 && _tables.TryGetValue(Be.Tag("MVAR"), out ReadOnlyMemory<byte> mv) && MvarTable.Create(mv) is { } mvar)
+        {
+            ApplyMvar(mvar);
+        }
     }
 
     public int UnitsPerEm { get; }
+
+    /// <summary>The axes and instances of a variable font; null for any other font.</summary>
+    public VariationSpace? Space { get; }
+
+    /// <summary>The user-space value of every axis (the defaults for an instance nobody set); null when the font is not variable.</summary>
+    public float[]? UserValues { get; }
+
+    /// <summary>The normalized coordinates of this instance; empty at the default instance, whose data is read exactly as for a font without variations.</summary>
+    public float[] Coordinates { get; } = [];
 
     public int NumGlyphs { get; }
 
@@ -149,21 +205,21 @@ internal sealed class FontData
 
     public int YMax { get; }
 
-    public int Ascender { get; }
+    public int Ascender { get; private set; }
 
-    public int Descender { get; }
+    public int Descender { get; private set; }
 
-    public int LineGap { get; }
+    public int LineGap { get; private set; }
 
-    public int TypoAscender { get; }
+    public int TypoAscender { get; private set; }
 
-    public int TypoDescender { get; }
+    public int TypoDescender { get; private set; }
 
-    public int TypoLineGap { get; }
+    public int TypoLineGap { get; private set; }
 
-    public int WinAscent { get; }
+    public int WinAscent { get; private set; }
 
-    public int WinDescent { get; }
+    public int WinDescent { get; private set; }
 
     public bool HasOs2Metrics { get; }
 
@@ -173,32 +229,32 @@ internal sealed class FontData
 
     public bool IsItalic { get; }
 
-    public bool IsBold { get; }
+    public bool IsBold { get; private set; }
 
-    public int UnderlinePosition { get; }
+    public int UnderlinePosition { get; private set; }
 
-    public int UnderlineThickness { get; }
+    public int UnderlineThickness { get; private set; }
 
-    public int StrikeoutPosition { get; }
+    public int StrikeoutPosition { get; private set; }
 
     // OS/2 subscript and superscript recommendations, in font units (0 when the font has no OS/2 table).
-    public int SubscriptXSize { get; }
+    public int SubscriptXSize { get; private set; }
 
-    public int SubscriptYSize { get; }
+    public int SubscriptYSize { get; private set; }
 
-    public int SubscriptYOffset { get; }
+    public int SubscriptYOffset { get; private set; }
 
-    public int SuperscriptXSize { get; }
+    public int SuperscriptXSize { get; private set; }
 
-    public int SuperscriptYSize { get; }
+    public int SuperscriptYSize { get; private set; }
 
-    public int SuperscriptYOffset { get; }
+    public int SuperscriptYOffset { get; private set; }
 
-    public int StrikeoutSize { get; }
+    public int StrikeoutSize { get; private set; }
 
-    public int XHeight { get; }
+    public int XHeight { get; private set; }
 
-    public int CapHeight { get; }
+    public int CapHeight { get; private set; }
 
     public string FamilyName { get; }
 
@@ -219,7 +275,64 @@ internal sealed class FontData
     /// <summary>The legacy <c>kern</c> table's adjustment for a pair, in font units.</summary>
     public int GetLegacyKerning(int left, int right) => _kern is null ? 0 : _kern.Get(left, right);
 
-    public static FontData Create(Dictionary<uint, ReadOnlyMemory<byte>> tables) => new(tables);
+    public static FontData Create(Dictionary<uint, ReadOnlyMemory<byte>> tables)
+    {
+        ReadOnlyMemory<byte> name = tables.TryGetValue(Be.Tag("name"), out ReadOnlyMemory<byte> n) ? n : default;
+        return new FontData(tables, VariationSpace.Create(tables, name), null, null);
+    }
+
+    /// <summary>The same font at other axis values: shares the tables, has its own caches. Returns this when the values give the default instance.</summary>
+    public FontData WithUserValues(float[] user)
+    {
+        var set = new bool[user.Length];
+        Array.Fill(set, true);
+        float[] coords = Space!.Normalize(user, set);
+        if (!Array.Exists(coords, c => c != 0))
+        {
+            return Coordinates.Length == 0 && Equals(user, UserValues) ? this : new FontData(_tables, Space, null, user);
+        }
+
+        return new FontData(_tables, Space, coords, user);
+    }
+
+    private static float[] DefaultUserValues(VariationSpace space)
+    {
+        var v = new float[space.Axes.Length];
+        for (int i = 0; i < v.Length; i++)
+        {
+            v[i] = space.Axes[i].Default;
+        }
+
+        return v;
+    }
+
+    private static bool Equals(float[] a, float[]? b) => b is not null && a.AsSpan().SequenceEqual(b);
+
+    // MVAR (OpenType 1.9): font-wide metric deltas, in font units.
+    private void ApplyMvar(MvarTable m)
+    {
+        ReadOnlySpan<float> c = Coordinates;
+        Ascender += m.Delta("hasc", c);
+        Descender += m.Delta("hdsc", c);
+        LineGap += m.Delta("hlgp", c);
+        TypoAscender += m.Delta("tasc", c);
+        TypoDescender += m.Delta("tdsc", c);
+        TypoLineGap += m.Delta("tlgp", c);
+        WinAscent += m.Delta("hcla", c);
+        WinDescent += m.Delta("hcld", c);
+        XHeight += m.Delta("xhgt", c);
+        CapHeight += m.Delta("cpht", c);
+        UnderlinePosition += m.Delta("undo", c);
+        UnderlineThickness += m.Delta("unds", c);
+        StrikeoutPosition += m.Delta("stro", c);
+        StrikeoutSize += m.Delta("strs", c);
+        SubscriptXSize += m.Delta("sbxs", c);
+        SubscriptYSize += m.Delta("sbys", c);
+        SubscriptYOffset += m.Delta("sbyo", c);
+        SuperscriptXSize += m.Delta("spxs", c);
+        SuperscriptYSize += m.Delta("spys", c);
+        SuperscriptYOffset += m.Delta("spyo", c);
+    }
 
     /// <summary>The raw bytes of a table; false when the font has none.</summary>
     public bool TryGetTable(uint tag, out ReadOnlyMemory<byte> table) => _tables.TryGetValue(tag, out table);
@@ -231,11 +344,97 @@ internal sealed class FontData
     public int GetAdvance(int glyph)
     {
         int i = Math.Min(Math.Max(glyph, 0), _numHMetrics - 1);
-        return Be.U16(_hmtx.Span, 4 * i);
+        int baseAdvance = Be.U16(_hmtx.Span, 4 * i);
+        if (_advanceCache is null || (uint)glyph >= (uint)_advanceCache.Length)
+        {
+            return baseAdvance;
+        }
+
+        int cached = _advanceCache[glyph];
+        if (cached == int.MinValue)
+        {
+            cached = baseAdvance + AdvanceDelta(glyph);
+            _advanceCache[glyph] = cached;
+        }
+
+        return cached;
+    }
+
+    // HVAR when the font has it, else the change of the phantom points in gvar (OpenType 1.9, "HVAR" and "gvar").
+    private int AdvanceDelta(int glyph)
+    {
+        float delta = 0;
+        if (_hvar is not null)
+        {
+            delta = _hvar.AdvanceDelta(glyph, Coordinates);
+        }
+        else if (_glyf is not null)
+        {
+            try
+            {
+                if (_glyf.TryGetPhantomMetrics(glyph, out float adv, out _, out _, out _))
+                {
+                    delta = adv;
+                }
+            }
+            catch (FontFormatException)
+            {
+                // Damaged variation data leaves the default advance.
+            }
+        }
+
+        return ItemVariationStore.RoundHalfUp(delta);
     }
 
     /// <summary>Left side bearing in font units.</summary>
     public int GetLeftSideBearing(int glyph)
+    {
+        int lsb = BaseLeftSideBearing(glyph);
+        if (_lsbCache is null || (uint)glyph >= (uint)_lsbCache.Length)
+        {
+            return lsb;
+        }
+
+        int cached = _lsbCache[glyph];
+        if (cached == int.MinValue)
+        {
+            cached = lsb + LsbDelta(glyph, lsb);
+            _lsbCache[glyph] = cached;
+        }
+
+        return cached;
+    }
+
+    private int LsbDelta(int glyph, int lsb)
+    {
+        float? d = _hvar?.LsbDelta(glyph, Coordinates);
+        if (d is not null)
+        {
+            return ItemVariationStore.RoundHalfUp(d.Value);
+        }
+
+        if (_glyf is null)
+        {
+            return 0;
+        }
+
+        // No LSB mapping: the left bearing is the glyph's smallest x less the left phantom point, which sits at xMin - lsb.
+        try
+        {
+            if (_glyf.TryGetPhantomMetrics(glyph, out _, out float origin, out float minX, out int headerXMin))
+            {
+                return ItemVariationStore.RoundHalfUp(minX - headerXMin - origin);
+            }
+        }
+        catch (FontFormatException)
+        {
+            // Damaged variation data leaves the default bearing.
+        }
+
+        return 0;
+    }
+
+    private int BaseLeftSideBearing(int glyph)
     {
         ReadOnlySpan<byte> h = _hmtx.Span;
         if (glyph < _numHMetrics)

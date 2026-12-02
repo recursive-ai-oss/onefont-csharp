@@ -43,9 +43,11 @@ internal sealed class LayoutTable
     private readonly int _lookupList;
     private readonly Lookup?[] _lookups;
     private readonly bool[] _parsed;
+    private readonly Dictionary<int, int>? _substitutions;
 
-    private LayoutTable(ReadOnlyMemory<byte> data, bool isGpos, int scriptList, int featureList, int lookupList, int lookupCount)
+    private LayoutTable(ReadOnlyMemory<byte> data, bool isGpos, int scriptList, int featureList, int lookupList, int lookupCount, Dictionary<int, int>? substitutions)
     {
+        _substitutions = substitutions;
         Data = data;
         IsGpos = isGpos;
         _scriptList = scriptList;
@@ -63,7 +65,7 @@ internal sealed class LayoutTable
     public int LookupCount { get; }
 
     /// <summary>Reads the header; a table with an unusable header is ignored (null), as if the font had none.</summary>
-    public static LayoutTable? Create(ReadOnlyMemory<byte> data, bool isGpos)
+    public static LayoutTable? Create(ReadOnlyMemory<byte> data, bool isGpos, float[]? coordinates = null)
     {
         try
         {
@@ -90,12 +92,110 @@ internal sealed class LayoutTable
             // Touch the other two list headers so a table that is cut off before them is rejected at once.
             _ = Be.U16(d, scriptList);
             _ = Be.U16(d, featureList);
-            return new LayoutTable(data, isGpos, scriptList, featureList, lookupList, lookupCount);
+            Dictionary<int, int>? substitutions = null;
+            if (coordinates is { Length: > 0 } && Be.U16(d, 2) >= 1 && d.Length >= 14)
+            {
+                substitutions = FeatureVariationSubstitutions(d, Be.U32(d, 10), coordinates);
+            }
+
+            return new LayoutTable(data, isGpos, scriptList, featureList, lookupList, lookupCount, substitutions);
         }
         catch (FontFormatException)
         {
             return null;
         }
+    }
+
+    // FeatureVariations (OpenType 1.9, "FeatureVariations table"): the first record whose conditions all hold at these coordinates swaps
+    // some feature tables for alternates. A damaged table is ignored.
+    private static Dictionary<int, int>? FeatureVariationSubstitutions(ReadOnlySpan<byte> d, uint offset, float[] coords)
+    {
+        try
+        {
+            if (offset == 0 || offset > d.Length - 8)
+            {
+                return null;
+            }
+
+            int fv = (int)offset;
+            uint count = Be.U32(d, fv + 4);
+            if (count > 65535 || fv + 8L + (8L * count) > d.Length)
+            {
+                return null;
+            }
+
+            for (int r = 0; r < count; r++)
+            {
+                long conditions = fv + (long)Be.U32(d, fv + 8 + (8 * r));
+                if (conditions > d.Length - 2 || !ConditionsHold(d, (int)conditions, coords))
+                {
+                    continue;
+                }
+
+                uint subOffset = Be.U32(d, fv + 12 + (8 * r));
+                if (subOffset == 0)
+                {
+                    return null;
+                }
+
+                long sub = fv + (long)subOffset;
+                if (sub > d.Length - 6)
+                {
+                    return null;
+                }
+
+                int n = Be.U16(d, (int)sub + 4);
+                if (sub + 6L + (6L * n) > d.Length)
+                {
+                    return null;
+                }
+
+                var map = new Dictionary<int, int>(n);
+                for (int i = 0; i < n; i++)
+                {
+                    int p = (int)sub + 6 + (6 * i);
+                    map.TryAdd(Be.U16(d, p), (int)Math.Min(sub + Be.U32(d, p + 2), int.MaxValue));
+                }
+
+                return map;
+            }
+
+            return null;
+        }
+        catch (FontFormatException)
+        {
+            return null;
+        }
+    }
+
+    private static bool ConditionsHold(ReadOnlySpan<byte> d, int set, float[] coords)
+    {
+        int n = Be.U16(d, set);
+        if (set + 2L + (4L * n) > d.Length)
+        {
+            throw Be.Truncated();
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            long c = set + (long)Be.U32(d, set + 2 + (4 * i));
+            if (c > d.Length - 8 || Be.U16(d, (int)c) != 1)
+            {
+                // An unknown condition format means the set does not apply.
+                return false;
+            }
+
+            int axis = Be.U16(d, (int)c + 2);
+            float min = Be.I16(d, (int)c + 4) / 16384f;
+            float max = Be.I16(d, (int)c + 6) / 16384f;
+            float v = axis < coords.Length ? coords[axis] : 0;
+            if (v < min || v > max)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Parses (once) the lookup at <paramref name="index"/>; null when the index is out of range or the lookup is malformed.</summary>
@@ -299,6 +399,11 @@ internal sealed class LayoutTable
         }
 
         int feature = _featureList + Be.U16(d, _featureList + 2 + (6 * featureIndex) + 4);
+        if (_substitutions is not null && _substitutions.TryGetValue(featureIndex, out int alternate))
+        {
+            feature = alternate;
+        }
+
         int count = Be.U16(d, feature + 2);
         if (feature + 4L + (2L * count) > d.Length)
         {
