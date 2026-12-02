@@ -4,7 +4,7 @@
 #   fuzz/run.sh <target> <seconds> [corpus dir] [extra libFuzzer flags...]
 #   fuzz/run.sh replay <target> <file>...      # run saved inputs once, without libFuzzer (reproduce a finding)
 #
-# Targets: shape, variation   (see fuzz/README.md)
+# Targets: shape, variation, subset   (see fuzz/README.md)
 #
 # Environment (nothing is baked into the script):
 #   ONEFONT_FUZZ_WORK    required: where builds, corpora and findings go. Keep it outside the checkout.
@@ -38,6 +38,7 @@ shift
 case "$target" in
   shape) maxlen=262144 ;;
   variation) maxlen=262144 ;;
+  subset) maxlen=262144 ;;
   *) echo "unknown target '$target'" >&2; exit 2 ;;
 esac
 

@@ -6,8 +6,9 @@
 |---|---|---|
 | `shape` | flags, a font pick, a short text, then optionally a font | loading a face, shaping with features, language and direction, outlines, bidi levels and order, line breaks, graphemes, fallback, the code point entry points (carried script, glyph origins, bidi with removed marker, byte fills, properties, raw tables); the clusters must follow each other and cover the text |
 | `variation` | a count of axis settings and a font pick in byte 0, three bytes per setting, then optionally a font | hostile variable fonts (`fvar`, `avar`, `gvar`, `HVAR`, `MVAR`, the GDEF variation store, FeatureVariations, CFF2) read at arbitrary axis values: coordinates in range, outlines finite, shaping |
+| `subset` | flags and a font pick, up to 32 glyph picks (kept, mapped, or made a two-code-point sequence), then optionally a font | hostile TrueType and OpenType-CFF fonts through `FontSubsetter` (composite closure, `loca`/`glyf` and CFF INDEX, charset, FDSelect and dictionary rewriting) and `WebFont.ToWoff`; the result must load again with every kept glyph present |
 
-Only `FontFormatException` may come out of a library call. Any other exception, a failed invariant, a hang (`-timeout`) or a memory blow-up (`-rss_limit_mb`) is a finding.
+Only `FontFormatException` (and `NotSupportedException` from the subsetter for CFF2 and predefined CFF charsets) may come out of a library call. Any other exception, a failed invariant, a hang (`-timeout`) or a memory blow-up (`-rss_limit_mb`) is a finding.
 
 ## Running
 

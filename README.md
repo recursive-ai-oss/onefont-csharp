@@ -13,8 +13,9 @@
 - **Unicode.** UAX #9 bidi (levels and visual order), UAX #14 line break opportunities and UAX #29 grapheme, word and sentence boundaries, on Unicode 17 data, passing the official conformance files.
 - **Fallback.** A chain of up to 32 faces; each grapheme cluster is shaped with the first face that has its character, using that face's own tables.
 - **Outlines.** Glyph outlines as move, line, quadratic and cubic segments through a small sink interface.
+- **Writing fonts.** Build an OpenType-CFF font from outlines, advances and a text-to-glyph map (`FontBuilder`), cut a TrueType or OpenType-CFF font down to the glyphs a document uses (`FontSubsetter`), and pack either as WOFF2 or WOFF (`WebFont`). See [docs/building.md](docs/building.md).
 
-Not in this package: WOFF and WOFF2, colour glyphs, hinting, vertical layout, and drawing text. OneFont shapes; laying out lines and painting glyphs is up to you.
+Not in this package: reading WOFF and WOFF2, colour glyphs, hinting, vertical layout, and drawing text. OneFont shapes; laying out lines and painting glyphs is up to you.
 
 ## Use
 

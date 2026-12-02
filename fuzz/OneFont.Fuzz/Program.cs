@@ -23,6 +23,7 @@ internal static class Program
     {
         ["shape"] = ShapeTarget.Run,
         ["variation"] = VariationTarget.Run,
+        ["subset"] = SubsetTarget.Run,
     };
 
     private static int Main(string[] args)
@@ -34,7 +35,12 @@ internal static class Program
 
         if (args.Length > 3 && args[0] == "seeds")
         {
-            return args[1] == "variation" ? VariationTarget.WriteSeeds(args[2], args[3]) : ShapeTarget.WriteSeeds(args[2], args[3]);
+            return args[1] switch
+            {
+                "variation" => VariationTarget.WriteSeeds(args[2], args[3]),
+                "subset" => SubsetTarget.WriteSeeds(args[2], args[3]),
+                _ => ShapeTarget.WriteSeeds(args[2], args[3]),
+            };
         }
 
         string? name = Environment.GetEnvironmentVariable("ONEFONT_FUZZ_TARGET") ?? (args.Length > 0 ? args[0] : null);

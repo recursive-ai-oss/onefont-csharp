@@ -101,6 +101,27 @@ internal static class Program
         Check("origins", run.Origins.Length == run.GlyphCount && run.GlyphCount == 2);
         Check("tables", latin.HasTable("head") && latin.GetTable("head").Length == 54 && !latin.HasTable("COLR"));
 
+        // Building, subsetting and web font packing.
+        var builder = new FontBuilder(1000) { FamilyName = "Smoke" };
+        var box = new GlyphOutlineBuilder();
+        box.MoveTo(0, 0);
+        box.LineTo(500, 0);
+        box.QuadTo(500, 500, 0, 500);
+        box.Close();
+        int bg = builder.AddGlyph(box.ToOutline(), 600);
+        builder.Map('b', bg);
+        builder.MapSequence(['b', 'b'], builder.AddGlyph(box.ToOutline(), 1200));
+        byte[] built = builder.Build();
+        FontFace builtFace = FontFace.Load(built);
+        Check("built font", builtFace.IsCff && builtFace.GetAdvance(builtFace.GetGlyphIndex('b')) == 600 && TextShaping.ShapeRun("bb", builtFace).Count == 1);
+        var subsetter = new FontSubsetter(latin);
+        subsetter.Map('H', latin.GetGlyphIndex('H'));
+        FontFace subFace = FontFace.Load(subsetter.Build());
+        Check("subset font", subFace.GlyphCount < latin.GlyphCount && subFace.GetAdvance(subFace.GetGlyphIndex('H')) == latin.GetAdvance(latin.GetGlyphIndex('H')));
+        byte[] woff2 = WebFont.ToWoff2(built);
+        byte[] woff = WebFont.ToWoff(built);
+        Check("web fonts", woff2.Length > 48 && woff2[0] == (byte)'w' && woff2[3] == (byte)'2' && woff[3] == (byte)'F');
+
         Console.WriteLine(failures == 0 ? "OneFont AOT smoke: ok" : $"OneFont AOT smoke: {failures} failure(s)");
         return failures == 0 ? 0 : 1;
     }
