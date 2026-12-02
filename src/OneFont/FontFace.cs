@@ -10,7 +10,7 @@ namespace OneFont;
 /// <remarks>
 /// A face reads the font's tables lazily from the byte array it was loaded from, so the array must not change while the face is in use.
 /// Malformed data raises <see cref="FontFormatException"/> when it is read; layout tables (GSUB, GPOS, GDEF, <c>kern</c>) with an unusable
-/// header are ignored and the font then shapes with plain advances. WOFF, WOFF2 and CFF2 fonts are not supported.
+/// header are ignored and the font then shapes with plain advances. WOFF and WOFF2 fonts are not supported.
 /// <para>
 /// A variable TrueType font loads at its default instance, exactly as before. <see cref="WithVariations(ReadOnlySpan{FontVariation})"/> and
 /// <see cref="WithNamedInstance(int)"/> return another face over the same bytes whose outlines, advances, metrics and shaping come from the
@@ -80,9 +80,10 @@ public sealed class FontFace
     /// <remarks>
     /// Outlines of <c>glyf</c> fonts (<c>gvar</c>), advances and bearings (<c>HVAR</c>, else the glyph phantom points), font-wide metrics
     /// (<c>MVAR</c>), GPOS value and anchor deltas (GDEF variation store) and GSUB/GPOS <c>FeatureVariations</c> all follow the instance.
-    /// CFF2 fonts are not supported and fail to load, as before.
+    /// CFF2 outlines (<c>blend</c> and <c>vsindex</c>) vary too. Not applied: <c>avar</c> version 2 mappings, <c>cvar</c> and hinting, vertical metrics (<c>VVAR</c>), and
+    /// variation indices in GDEF ligature carets; see docs/shaping.md.
     /// </remarks>
-    public FontFace WithVariations(ReadOnlySpan<FontVariation> variations)
+    public FontFace WithVariations(params ReadOnlySpan<FontVariation> variations)
     {
         if (_data.Space is not { } space)
         {

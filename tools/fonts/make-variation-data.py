@@ -56,7 +56,7 @@ fv = TTFont(os.path.join(fonts_dir, "SchibstedGrotesk-wght-Subset.ttf"))
 addFeatureVariations(fv, [([{"wght": (0.5, 1.0)}], {"a": "e"})])
 fv.save(os.path.join(fonts_dir, "SchibstedGrotesk-wght-FeatureVariations.ttf"))
 
-SHAPES = ["AVAWay Toy", "Ta, We. 1203", "Hamburgefonstiv e\u0301"]
+SHAPES = ["AVAWay Toy", "Ta, We. 1203", "Hamburgefonstiv \u00c9\u00e9 \u00c5"]
 
 # font file -> (instances, glyph ids whose outlines are recorded, strings to shape, strip HVAR variant instances)
 PLAN = {

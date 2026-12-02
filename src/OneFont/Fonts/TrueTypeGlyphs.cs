@@ -50,9 +50,22 @@ internal sealed class TrueTypeGlyphs
     {
         advanceDelta = originDelta = minX = 0;
         headerXMin = 0;
-        if (_gvar is null || !TryGetData(glyphId, out ReadOnlySpan<byte> data))
+        if (_gvar is null)
         {
             return false;
+        }
+
+        if (!TryGetData(glyphId, out ReadOnlySpan<byte> data))
+        {
+            // A glyph with no glyf data still has the four phantom points, and gvar may move them.
+            var dx = new float[4];
+            if (!_gvar.GetDeltas(glyphId, _coords, default, default, default, dx, new float[4]))
+            {
+                return false;
+            }
+
+            advanceDelta = dx[1] - dx[0];
+            return true;
         }
 
         var pts = new PointBuffer();
@@ -374,6 +387,12 @@ internal sealed class TrueTypeGlyphs
         int p = 10;
         if (contours == 0)
         {
+            // No outline, but the phantom points still move (a space gets wider with the weight).
+            if (_gvar is not null)
+            {
+                ApplyVariations(pts, glyphId, pts.Count, 0, isRoot, d, 0);
+            }
+
             return;
         }
 

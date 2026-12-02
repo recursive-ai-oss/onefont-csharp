@@ -8,7 +8,7 @@
 
 ## What it does
 
-- **Fonts.** TrueType (`glyf`), OpenType with CFF outlines and TrueType Collections: `cmap`, `head`, `hhea`, `hmtx`, `OS/2`, `name`, `post`, `kern`, GDEF. Every read is bounds-checked; damaged fonts raise `FontFormatException` or, for layout tables, are ignored.
+- **Fonts.** TrueType (`glyf`), OpenType with CFF and CFF2 outlines and TrueType Collections: `cmap`, `head`, `hhea`, `hmtx`, `OS/2`, `name`, `post`, `kern`, GDEF. Variable fonts: `fvar`, `avar`, `gvar`, `HVAR`, `MVAR`, CFF2 `blend`, GPOS variation indices and FeatureVariations, through `face.WithVariations(FontVariation.Weight(700))` or `face.WithNamedInstance("Bold")`; outlines, advances, metrics and shaping all follow the instance. Every read is bounds-checked; damaged fonts raise `FontFormatException` or, for layout tables, are ignored.
 - **Shaping.** The OpenType GSUB (types 1 to 8) and GPOS (types 1 to 9) engine with every lookup flag, features and BCP 47 language, and script shapers for Arabic (with Syriac and N'Ko), the Indic scripts, the Universal Shaping Engine scripts (Khmer, Myanmar, Sinhala, Tibetan, Balinese, Javanese and more), and Thai and Lao. Work, depth and growth budgets keep hostile fonts cheap.
 - **Unicode.** UAX #9 bidi (levels and visual order), UAX #14 line break opportunities and UAX #29 grapheme, word and sentence boundaries, on Unicode 17 data, passing the official conformance files.
 - **Fallback.** A chain of faces; each grapheme cluster is shaped with the first face that has its character, using that face's own tables.

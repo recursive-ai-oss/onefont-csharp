@@ -60,6 +60,9 @@ internal sealed class LayoutTable
 
     public ReadOnlyMemory<byte> Data { get; }
 
+    /// <summary>Whether a FeatureVariations record applies at the instance this table was read for.</summary>
+    public bool HasFeatureSubstitutions => _substitutions is not null;
+
     public bool IsGpos { get; }
 
     public int LookupCount { get; }

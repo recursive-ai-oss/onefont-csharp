@@ -247,6 +247,8 @@ internal sealed class ShapePlan
         return new ShapePlan { Gsub = gsub, Gpos = gpos, HasGposKern = kern, HasRtlm = rtlm };
     }
 
+    private const uint TagRvrn = 0x7276726E;
+
     private static PlannedLookup[] Flatten(SortedDictionary<int, (int Value, uint Mask)> d) => [.. d.Select(kv => new PlannedLookup(kv.Key, kv.Value.Value, kv.Value.Mask))];
 
     // Walks the feature list of the selected language system and files each enabled feature's lookups under its stage.
@@ -274,6 +276,11 @@ internal sealed class ShapePlan
                 {
                     value = v;
                 }
+                else if (tag == TagRvrn && table.HasFeatureSubstitutions)
+                {
+                    // Required variation alternates: in a variable font, FeatureVariations swap this feature's lookups, and it always runs.
+                    value = 1;
+                }
                 else
                 {
                     value = shaper.DefaultOn(tag, rtl) ? 1 : 0;
@@ -284,8 +291,8 @@ internal sealed class ShapePlan
                     continue;
                 }
 
-                int stage = into.Length - 1;
-                for (int s = 0; s < stages.Length; s++)
+                int stage = tag == TagRvrn && table.HasFeatureSubstitutions ? 0 : into.Length - 1;
+                for (int s = 0; s < stages.Length && stage == into.Length - 1; s++)
                 {
                     if (Array.IndexOf(stages[s], tag) >= 0)
                     {

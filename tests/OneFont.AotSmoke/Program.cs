@@ -42,6 +42,24 @@ internal static class Program
         Check("word boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetWordBoundaries("can't go")).SequenceEqual([0, 5, 6, 8]));
         Check("sentence boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetSentenceBoundaries("Hi. Yo!")).SequenceEqual([0, 4, 7]));
 
+        // Variable fonts: a TrueType and a CFF2 instance differ from their default, in outlines and advances.
+        FontFace vf = FontFace.Load(File.ReadAllBytes(Path.Combine(dir, "NotoSans-Variable-Subset.ttf")));
+        FontFace vfBold = vf.WithVariations(FontVariation.Weight(900), FontVariation.Width(80));
+        int vA = vf.GetGlyphIndex('A');
+        Check("variable axes", vf.IsVariable && vf.Axes.Count == 2 && vf.NamedInstances.Count > 0);
+        Check("variable advance", vfBold.GetAdvance(vA) != vf.GetAdvance(vA));
+        var vSink = new CountingSink();
+        vfBold.GetOutline(vA).Write(vSink);
+        Check("variable outline", vSink.Segments > 3);
+        Check("variable shaping", TextShaping.ShapeRun("AVA", vfBold).Count == 3);
+        FontFace cjk = FontFace.Load(File.ReadAllBytes(Path.Combine(dir, "NotoSansCJK-Variable-Subset.otf")));
+        int ideograph = cjk.GetGlyphIndex(0x65E5);
+        var s0 = new CountingSink();
+        var s1 = new CountingSink();
+        cjk.GetOutline(ideograph).Write(s0);
+        cjk.WithVariations(FontVariation.Weight(900)).GetOutline(ideograph).Write(s1);
+        Check("cff2 outline", s0.Segments > 3 && s1.Segments > 3 && cjk.WithVariations(FontVariation.Weight(900)).GetAdvance(ideograph) >= cjk.GetAdvance(ideograph));
+
         // Fallback: the Devanagari letter comes from the second face.
         var chain = new FontFallbackChain([latin, deva]);
         IReadOnlyList<ShapedCluster> mixed = chain.ShapeRun("a\u0915");
