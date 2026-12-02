@@ -62,7 +62,7 @@ public static partial class TextShaping
     /// <param name="clusters">One value per code point, copied to the glyphs the code point produces; typically the UTF-16 offset of the code point's grapheme cluster in the caller's text. Must have as many entries as <paramref name="codePoints"/>.</param>
     /// <param name="output">Receives the glyphs, appended after any it already holds.</param>
     /// <param name="rightToLeft">Whether the run is right to left (all of it at one odd level): mirrored characters get their mirror image and offsets are given for display order.</param>
-    /// <param name="options">Language, kerning and features; the defaults when <see langword="null"/>.</param>
+    /// <param name="options">Language, script, kerning and features; the defaults when <see langword="null"/>.</param>
     /// <param name="script">
     /// The script of the text before the run, as an OpenType script tag (0 at the start of a paragraph). Characters with no script of their
     /// own (spaces, digits, punctuation) take it, so digits after Arabic are shaped as Arabic. On return it holds the script the run ended
@@ -87,7 +87,7 @@ public static partial class TextShaping
     /// <param name="clusters">One value per code point, copied to the glyphs the code point produces. Must have as many entries as <paramref name="codePoints"/>.</param>
     /// <param name="result">Receives the glyphs. Whatever it held is replaced, also when the run is empty; if the call throws it is left empty.</param>
     /// <param name="rightToLeft">Whether the run is right to left (all of it at one odd level).</param>
-    /// <param name="options">Language, kerning and features; the defaults when <see langword="null"/>.</param>
+    /// <param name="options">Language, script, kerning and features; the defaults when <see langword="null"/>.</param>
     /// <param name="script">The script of the text before the run (0 at the start of a paragraph); on return the script the run ended in. See the list overload.</param>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> or <paramref name="result"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The spans differ in length or are longer than <see cref="MaxRunLength"/>.</exception>
@@ -146,7 +146,7 @@ public static partial class TextShaping
             uint state = script;
             try
             {
-                TextShaper.Shape(face.Data, cps, clusters, Languages.ToTag(options?.Language), FeaturesOf(options), run, rightToLeft, ref state);
+                TextShaper.Shape(face.Data, cps, clusters, Languages.ToTag(options?.Language), FeaturesOf(options), run, rightToLeft, ref state, options?.Script ?? 0);
                 if (list is not null)
                 {
                     list.EnsureCapacity(list.Count + run.Count);
