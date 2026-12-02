@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Added font building: `FontBuilder` makes an OpenType font with CFF outlines from glyph outlines, advances, a caller-supplied code point to glyph map, ligature sequences (a run of code points to one glyph, through a GSUB lookup under `ccmp` and `rlig`, which browsers apply even when `font-variant-ligatures: none` or `letter-spacing` is set) and optional vertical metrics (`vhea`, `vmtx`, `VORG`). `GlyphOutlineBuilder` creates `GlyphOutline` values from path segments.
+- Added `FontSubsetter`: cuts a TrueType or OpenType-CFF font to a set of glyphs, renumbers them, and replaces the character map with the caller's mapping (or keeps the font's own entries for the kept glyphs). Hinting programs are kept. Malformed input raises `FontFormatException`.
+- Added `WebFont.ToWoff2` and `WebFont.ToWoff`: pack any single sfnt into WOFF 2.0 (Brotli) or WOFF 1.0. Output is deterministic.
+- Added the `subset` fuzz target and `tools/WebFontCheck`, which loads built, subset and packed fonts in a headless browser and checks them against OneFont's own reading, and opens them with fontTools.
+- Documentation: `docs/building.md`. Reading WOFF and WOFF2 fonts is still not supported.
+
 ## [1.5.1] - 2026-12-02
 
 - Fixed CFF2 fonts whose FDSelect uses format 4 failing to load with "Unknown FDSelect format"; they now read like their format 3 equivalents.

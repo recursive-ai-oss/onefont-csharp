@@ -9,6 +9,9 @@
   <Folder Name="/bench/">
     <Project Path="bench/OneFont.Benchmarks/OneFont.Benchmarks.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/WebFontCheck/WebFontCheck.csproj" />
+  </Folder>
   <Folder Name="/fuzz/">
     <Project Path="fuzz/OneFont.Fuzz/OneFont.Fuzz.csproj" />
   </Folder>
