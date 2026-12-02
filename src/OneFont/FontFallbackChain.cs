@@ -60,7 +60,7 @@ public sealed class FontFallbackChain
     /// </summary>
     /// <param name="text">The run. Lone surrogates are shaped as U+FFFD.</param>
     /// <param name="rightToLeft">Whether the run is right to left.</param>
-    /// <param name="options">Language, kerning and features; the defaults when <see langword="null"/>. Advances are in each cluster's own face's units: scale by <c>size / Faces[cluster.FaceIndex].UnitsPerEm</c>.</param>
+    /// <param name="options">Language, script, kerning and features; the defaults when <see langword="null"/>. Advances are in each cluster's own face's units: scale by <c>size / Faces[cluster.FaceIndex].UnitsPerEm</c>.</param>
     /// <returns>The clusters in logical order, covering the text without gaps.</returns>
     /// <exception cref="ArgumentException">The text is longer than <see cref="TextShaping.MaxRunLength"/>.</exception>
     /// <exception cref="FontFormatException">A font's data is malformed.</exception>
@@ -82,7 +82,7 @@ public sealed class FontFallbackChain
     /// <param name="text">The run. Lone surrogates are shaped as U+FFFD.</param>
     /// <param name="result">Receives the clusters and glyphs; its previous contents are replaced.</param>
     /// <param name="rightToLeft">Whether the run is right to left.</param>
-    /// <param name="options">Language, kerning and features; the defaults when <see langword="null"/>.</param>
+    /// <param name="options">Language, script, kerning and features; the defaults when <see langword="null"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="result"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The text is longer than <see cref="TextShaping.MaxRunLength"/>.</exception>
     /// <exception cref="FontFormatException">A font's data is malformed. <paramref name="result"/> is then empty.</exception>
@@ -119,7 +119,7 @@ public sealed class FontFallbackChain
             int face = TextShaping.IsInvisible(cp) ? segmentFace : SelectFace(cp);
             if (face != segmentFace && i > segmentStart)
             {
-                TextShaping.ShapeInto(clusters, text[segmentStart..i], segmentStart, _faces[segmentFace], segmentFace, rightToLeft, language, features, ref script);
+                TextShaping.ShapeInto(clusters, text[segmentStart..i], segmentStart, _faces[segmentFace], segmentFace, rightToLeft, language, features, ref script, options?.Script ?? 0);
                 segmentStart = i;
             }
 
@@ -127,6 +127,6 @@ public sealed class FontFallbackChain
             i += len;
         }
 
-        TextShaping.ShapeInto(clusters, text[segmentStart..], segmentStart, _faces[segmentFace], segmentFace, rightToLeft, language, features, ref script);
+        TextShaping.ShapeInto(clusters, text[segmentStart..], segmentStart, _faces[segmentFace], segmentFace, rightToLeft, language, features, ref script, options?.Script ?? 0);
     }
 }

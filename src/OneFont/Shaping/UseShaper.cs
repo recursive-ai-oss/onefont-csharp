@@ -245,7 +245,7 @@ internal sealed class UseShaper : ScriptShaper
         int cluster = 0;
         for (int i = 0; i < m;)
         {
-            int end = MatchCluster(cat, i, m, out bool broken);
+            int end = MatchCluster(cat, cps, i, m, out bool broken);
             if (end - i > SyllableSupport.MaxSyllable)
             {
                 end = i + SyllableSupport.MaxSyllable;
@@ -277,9 +277,19 @@ internal sealed class UseShaper : ScriptShaper
 
     private static bool IsJoiner(byte c) => c == CatZwj || c == CatZwnj;
 
+    private static bool IsKinziStart(int[] cps, int i, int n) =>
+        i + 2 < n && cps[i] is 0x1004 or 0x101B or 0x105A && cps[i + 1] == 0x103A && cps[i + 2] == 0x1039;
+
+    private static bool IsMedial(int cp) => cp is 0x103B or 0x103C or 0x103D or 0x103E or 0x105E or 0x105F or 0x1060 or 0x1082;
+
+    private static bool IsPostBaseVowel(int cp) => cp is 0x102B or 0x102C or 0x1056 or 0x1057 or 0x1062 or 0x1067 or 0x1068 or 0x1083;
+
     // A cluster is an optional leading repha, a base, then stacked consonants (a virama or stacker followed by a base or subjoined
     // consonant, with an optional joiner), nuktas, subjoined consonants and marks. Marks with no base form a broken cluster.
-    private static int MatchCluster(byte[] c, int i, int n, out bool broken)
+    // Myanmar adds three rules from Microsoft's Myanmar script document (well-formed clusters): a kinzi (nga, asat, virama) needs a
+    // base after it or it is a broken cluster of its own; the medial consonants come before the vowel signs, so one that follows a vowel
+    // sign starts a new (broken) cluster; and a zero width joiner or non-joiner is the last item of its cluster.
+    private int MatchCluster(byte[] c, int[] cps, int i, int n, out bool broken)
     {
         broken = false;
         byte k = c[i];
@@ -288,10 +298,24 @@ internal sealed class UseShaper : ScriptShaper
             return i + 1;
         }
 
+        bool myanmar = _script == ShapedScript.Myanmar;
         int p = i;
         if (k == CatRepha && i + 1 < n && IsHead(c[i + 1]))
         {
             p++;
+        }
+        else if (myanmar && IsKinziStart(cps, i, n) && IsHead(k))
+        {
+            if (i + 3 < n && IsHead(c[i + 3]))
+            {
+                p++;
+            }
+            else
+            {
+                // A kinzi with nothing to sit on: the dotted circle is the base and the kinzi follows it.
+                broken = true;
+                p = i + 3;
+            }
         }
         else if (!IsHead(k) && k != CatRepha)
         {
@@ -303,6 +327,10 @@ internal sealed class UseShaper : ScriptShaper
             p++;
         }
 
+        // Myanmar: whether a vowel sign (anything but a medial or asat) has been seen since the base or the last stacked consonant, and
+        // whether the last such sign was a post-base vowel (which may be followed by medial ha).
+        bool late = false;
+        bool lastPost = false;
         int guard = 0;
         while (p < n && guard++ < SyllableSupport.MaxSyllable)
         {
@@ -310,18 +338,57 @@ internal sealed class UseShaper : ScriptShaper
             if (x == CatH)
             {
                 int q = p + 1;
+                bool joined = false;
                 if (q < n && IsJoiner(c[q]))
                 {
                     q++;
+                    joined = true;
                 }
 
                 if (q < n && (IsHead(c[q]) || c[q] == CatSub))
                 {
                     p = q + 1;
+                    late = false;
+                    lastPost = false;
                     continue;
                 }
 
                 p = q;
+                if (myanmar && joined)
+                {
+                    break;
+                }
+
+                continue;
+            }
+
+            if (myanmar && IsJoiner(x))
+            {
+                if (p > i)
+                {
+                    p++;
+                }
+
+                break;
+            }
+
+            if (myanmar && x is CatMark or CatPre)
+            {
+                int cp = cps[p];
+                if (IsMedial(cp))
+                {
+                    if (late && !(cp is 0x103E or 0x1060 && lastPost))
+                    {
+                        break;
+                    }
+                }
+                else if (cp != 0x103A)
+                {
+                    late = true;
+                    lastPost = IsPostBaseVowel(cp);
+                }
+
+                p++;
                 continue;
             }
 
@@ -355,32 +422,49 @@ internal sealed class UseShaper : ScriptShaper
         }
     }
 
+    private static bool IsKinzi(GlyphInfo[] info, int i) =>
+        info[i].CodePoint is 0x1004 or 0x101B or 0x105A && info[i + 1].CodePoint == 0x103A && info[i + 2].CodePoint == 0x1039;
+
     private void Classes(GlyphInfo[] info, int s, int e)
     {
         int head = -1;
         int start = s;
-        bool kinzi = _script == ShapedScript.Myanmar && e - s >= 4 && info[s].CodePoint == 0x1004 && info[s + 1].CodePoint == 0x103A
-            && info[s + 2].CodePoint == 0x1039 && IsHead(info[s + 3].Cat);
+        // A Myanmar kinzi (nga, asat, virama) before the base, or after the dotted circle that stands in for a missing base.
+        int ks = -1;
+        if (_script == ShapedScript.Myanmar)
+        {
+            if (e - s >= 4 && IsKinzi(info, s) && IsHead(info[s + 3].Cat))
+            {
+                ks = s;
+            }
+            else if (e - s >= 4 && info[s].CodePoint == SyllableSupport.DottedCircle && info[s].Cat == CatGb && IsKinzi(info, s + 1))
+            {
+                ks = s + 1;
+            }
+        }
+
         if (info[s].Cat == CatRepha)
         {
             info[s].Mask = BitRphf;
             info[s].Pos = PosRepha;
             start = s + 1;
         }
-        else if (kinzi)
+        else if (ks >= 0)
         {
-            for (int i = s; i < s + 3; i++)
+            for (int i = ks; i < ks + 3; i++)
             {
                 info[i].Mask = BitRphf;
                 info[i].Pos = PosRepha;
             }
 
-            start = s + 3;
+            start = ks == s ? s + 3 : s;
         }
+
+        bool InKinzi(int i) => ks >= 0 && i >= ks && i < ks + 3;
 
         for (int i = start; i < e; i++)
         {
-            if (IsHead(info[i].Cat))
+            if (!InKinzi(i) && IsHead(info[i].Cat))
             {
                 head = i;
                 break;
@@ -395,6 +479,11 @@ internal sealed class UseShaper : ScriptShaper
         bool inChain = true;
         for (int i = start; i < e; i++)
         {
+            if (InKinzi(i))
+            {
+                continue;
+            }
+
             ref GlyphInfo g = ref info[i];
             switch (g.Cat)
             {
@@ -484,11 +573,16 @@ internal sealed class UseShaper : ScriptShaper
         }
     }
 
-    private static void FinalReorder(GlyphInfo[] info, int s, int e)
+    private void FinalReorder(GlyphInfo[] info, int s, int e)
     {
-        // The reph (or kinzi) goes after the base and its stacked consonants, ahead of the marks.
-        if ((info[s].Flags & GlyphFlags.Reph) != 0)
+        bool myanmar = _script == ShapedScript.Myanmar;
+        if (myanmar)
         {
+            MoveKinzi(info, s, e);
+        }
+        else if ((info[s].Flags & GlyphFlags.Reph) != 0)
+        {
+            // The reph goes after the base and its stacked consonants, ahead of the marks.
             int b = FindBase(info, s, e);
             int t = e;
             for (int i = Math.Max(b + 1, s + 1); i < e; i++)
@@ -519,15 +613,76 @@ internal sealed class UseShaper : ScriptShaper
             }
         }
 
-        // Pre-base vowels and medials go to the start of the cluster, in their logical order.
+        // Pre-base vowels and medials go to the start of the cluster, in their logical order. In Myanmar only the vowel goes to the
+        // start; the medial ra goes just before the base, after the vowels (Microsoft's Myanmar document, "Reordering characters").
         int dest = s;
         for (int i = s; i < e; i++)
         {
-            if (info[i].Cat == CatPre)
+            if (info[i].Cat == CatPre && !(myanmar && info[i].CodePoint == 0x103C))
             {
                 SyllableSupport.MoveBefore(info, i, dest);
                 dest++;
             }
+        }
+
+        if (myanmar)
+        {
+            for (int i = s; i < e; i++)
+            {
+                if (info[i].Cat == CatPre && info[i].CodePoint == 0x103C)
+                {
+                    int b = FindBase(info, s, e);
+                    if (b >= 0 && b < i)
+                    {
+                        SyllableSupport.MoveBefore(info, i, b);
+                    }
+
+                    break;
+                }
+            }
+        }
+    }
+
+    // The Myanmar kinzi (nga, asat, virama; one glyph when the font forms it with rphf) goes directly after the base, ahead of any
+    // stacked consonant, so the font's above-base lookups see base, kinzi, vowel in that order ("Kinzi sequences (K) are reordered
+    // directly after the cluster base").
+    private static void MoveKinzi(GlyphInfo[] info, int s, int e)
+    {
+        int ks = -1;
+        for (int i = s; i < e && i <= s + 1; i++)
+        {
+            if ((info[i].Mask & BitRphf) != 0 && info[i].Pos == PosRepha)
+            {
+                ks = i;
+                break;
+            }
+        }
+
+        if (ks < 0)
+        {
+            return;
+        }
+
+        int k = 0;
+        while (ks + k < e && (info[ks + k].Mask & BitRphf) != 0 && info[ks + k].Pos == PosRepha)
+        {
+            k++;
+        }
+
+        int b = FindBase(info, s, e);
+        if (b < ks + k)
+        {
+            return; // the base already comes first (a kinzi after the dotted circle)
+        }
+
+        for (int n = 0; n < k; n++)
+        {
+            SyllableSupport.MoveBefore(info, ks, b + 1);
+        }
+
+        for (int i = b - k + 1; i <= b; i++)
+        {
+            info[i].Pos = PosAfterChain;
         }
     }
 

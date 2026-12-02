@@ -142,7 +142,7 @@ public static partial class TextShaping
     /// <param name="text">The run. Lone surrogates are shaped as U+FFFD.</param>
     /// <param name="face">The face.</param>
     /// <param name="rightToLeft">Whether the run is right to left (all of it at one odd level).</param>
-    /// <param name="options">Language, kerning and features; the defaults when <see langword="null"/>.</param>
+    /// <param name="options">Language, script, kerning and features; the defaults when <see langword="null"/>.</param>
     /// <returns>The clusters in logical order, covering the text without gaps. Empty text gives an empty list.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The text is longer than <see cref="MaxRunLength"/>.</exception>
@@ -155,7 +155,7 @@ public static partial class TextShaping
         ShapedRun temp = scratch.Temp;
         temp.Clear();
         uint script = 0;
-        ShapeInto(temp, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script);
+        ShapeInto(temp, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script, options?.Script ?? 0);
         return ToClusters(temp, scratch);
     }
 
@@ -167,7 +167,7 @@ public static partial class TextShaping
     /// <param name="face">The face.</param>
     /// <param name="result">Receives the clusters and glyphs; its previous contents are replaced. Its arrays are kept for the next call.</param>
     /// <param name="rightToLeft">Whether the run is right to left (all of it at one odd level).</param>
-    /// <param name="options">Language, kerning and features; the defaults when <see langword="null"/>.</param>
+    /// <param name="options">Language, script, kerning and features; the defaults when <see langword="null"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> or <paramref name="result"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The text is longer than <see cref="MaxRunLength"/>.</exception>
     /// <exception cref="FontFormatException">The font data is malformed. <paramref name="result"/> is then empty.</exception>
@@ -180,7 +180,7 @@ public static partial class TextShaping
         uint script = 0;
         try
         {
-            ShapeInto(result, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script);
+            ShapeInto(result, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script, options?.Script ?? 0);
         }
         catch (FontFormatException)
         {
@@ -218,7 +218,7 @@ public static partial class TextShaping
     internal static FeatureSet FeaturesOf(ShapingOptions? options) => options is null ? FeatureSet.Empty : options.GetFeatureSet();
 
     // Shapes text (a slice of the caller's run starting at baseOffset) with one face and appends its clusters, in logical order.
-    internal static void ShapeInto(ShapedRun result, ReadOnlySpan<char> text, int baseOffset, FontFace face, int faceIndex, bool rightToLeft, uint language, FeatureSet features, ref uint script)
+    internal static void ShapeInto(ShapedRun result, ReadOnlySpan<char> text, int baseOffset, FontFace face, int faceIndex, bool rightToLeft, uint language, FeatureSet features, ref uint script, uint forcedScript = 0)
     {
         int length = text.Length;
         if (length == 0)
@@ -263,7 +263,7 @@ public static partial class TextShaping
 
             List<ShapedRunGlyph> run = scratch.Run;
             run.Clear();
-            TextShaper.Shape(data, cps.AsSpan(0, n), cl.AsSpan(0, n), language, features, run, rightToLeft, ref script);
+            TextShaper.Shape(data, cps.AsSpan(0, n), cl.AsSpan(0, n), language, features, run, rightToLeft, ref script, forcedScript);
             AppendClusters(result, scratch, run, baseOffset, length, faceIndex);
         }
         finally
