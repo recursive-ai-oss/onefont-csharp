@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-03
+
 - Added font building: `FontBuilder` makes an OpenType font with CFF outlines from glyph outlines, advances, a caller-supplied code point to glyph map, ligature sequences (a run of code points to one glyph, through a GSUB lookup under `ccmp` and `rlig`, which browsers apply even when `font-variant-ligatures: none` or `letter-spacing` is set) and optional vertical metrics (`vhea`, `vmtx`, `VORG`). `GlyphOutlineBuilder` creates `GlyphOutline` values from path segments.
 - Added `FontSubsetter`: cuts a TrueType or OpenType-CFF font to a set of glyphs, renumbers them, and replaces the character map with the caller's mapping (or keeps the font's own entries for the kept glyphs). Hinting programs are kept. Malformed input raises `FontFormatException`.
 - Added `WebFont.ToWoff2` and `WebFont.ToWoff`: pack any single sfnt into WOFF 2.0 (Brotli) or WOFF 1.0. Output is deterministic.
@@ -63,6 +65,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - First version. Fonts: TrueType, OpenType with CFF outlines, TrueType Collections. Shaping: GSUB and GPOS with every lookup type and flag; Arabic, Indic, Universal Shaping Engine, Thai and Lao shapers. Unicode 17: bidi levels and order (UAX #9), line break opportunities (UAX #14), grapheme boundaries (UAX #29). Font fallback chain. Glyph outlines through a sink.
 - `TextShaping.ShapeRun` returns clusters that start at offset 0 and follow each other to the end of the text, even when the shaper drops characters (a joiner before an Indic letter).
 
+[1.6.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.6.0
 [1.5.1]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.5.1
 [1.5.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.5.0
 [1.4.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.4.0
