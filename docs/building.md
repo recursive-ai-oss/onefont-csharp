@@ -12,7 +12,9 @@ path.MoveTo(50, 0); path.LineTo(450, 0); path.CubicTo(500, 200, 500, 500, 450, 7
 
 int a = fb.AddGlyph(path.ToOutline(), advance: 500);
 fb.Map('a', a);                                 // code point to glyph (BMP and supplementary)
-fb.MapSequence(['f', 'f', 'i'], fb.AddGlyph(ffiOutline, 1100));   // "ffi" shows one glyph
+var ffi = new GlyphOutlineBuilder();           // the shape of the "ffi" ligature
+ffi.MoveTo(50, 0); ffi.LineTo(1050, 0); ffi.LineTo(1050, 700); ffi.LineTo(50, 700); ffi.Close();
+fb.MapSequence(['f', 'f', 'i'], fb.AddGlyph(ffi.ToOutline(), 1100));   // "ffi" shows one glyph
 fb.SetVerticalMetrics(a, advanceHeight: 1000, originY: 880);      // only for vertical text
 
 byte[] otf = fb.Build();                        // OpenType, CFF outlines
@@ -28,16 +30,17 @@ byte[] woff2 = WebFont.ToWoff2(otf);
 ## Subset a font
 
 ```csharp
-var s = new FontSubsetter(FontFace.Load(bytes));
+var face = FontFace.Load(bytes);                // bytes: a TrueType or OpenType font file
+var s = new FontSubsetter(face);
 s.Map('H', face.GetGlyphIndex('H'));           // keep the glyph and map a code point to it
 s.MapSequence([0x66, 0x69], face.GetGlyphIndex(0xFB01));
 byte[] subset = s.Build();
 int newId = s.GetSubsetGlyphId(face.GetGlyphIndex('H'));
 ```
 
-Outlines, hinting programs and advances are copied as they are; glyph ids are renumbered in their original order (glyph 0 stays `.notdef`); composite TrueType glyphs bring their components. The result keeps `head`, `hhea`, `maxp`, `hmtx`, `OS/2`, `name`, `post` (names dropped), `gasp`, `cvt `, `fpgm`, `prep`, the vertical tables, and a new `cmap` (and `GSUB` when sequences were given). Everything else is dropped, notably the original `GSUB`, `GPOS`, `GDEF`, `kern`, colour and variation tables; variable fonts are cut at their default instance. CFF2 fonts are not supported (`NotSupportedException`). In CFF fonts, subroutines are kept whole, and a glyph built with the old accent form of `endchar` (seac) keeps its charstring, so its accent is not followed (the same as `FontFace.GetOutline`).
+Outlines, hinting programs and advances are copied as they are; glyph ids are renumbered in their original order (glyph 0 stays `.notdef`); composite TrueType glyphs bring their components. The result keeps `head`, `hhea`, `maxp`, `hmtx`, `OS/2`, `name`, `post` (names dropped), `gasp`, `cvt `, `fpgm`, `prep`, the vertical tables, and a new `cmap` (and `GSUB` when sequences were given). Everything else is dropped, notably the original `GSUB`, `GPOS`, `GDEF`, `kern`, color and variation tables; variable fonts are cut at their default instance. CFF2 fonts are not supported (`NotSupportedException`). In CFF fonts, subroutines are kept whole, and a glyph built with the old accent form of `endchar` (seac) keeps its charstring, so its accent is not followed (the same as `FontFace.GetOutline`).
 
-The input is untrusted. All reads are bounds-checked, work is bounded by the font's size, and malformed fonts raise `FontFormatException`. The font's embedding permissions (`OS/2` `fsType`) are copied, not enforced: honouring them is the caller's job.
+The input is untrusted. All reads are bounds-checked, work is bounded by the font's size, and malformed fonts raise `FontFormatException`. The font's embedding permissions (`OS/2` `fsType`) are copied, not enforced: honoring them is the caller's job.
 
 A browser's automatic hinting calibrates on the characters a font maps, so a hinted subset can differ from its source in a few pixels at small sizes; unhinted drawing is identical.
 
