@@ -4,11 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-## [1.7.0-preview.4] - 2026-12-05
+## [1.7.0] - 2026-12-05
 
 - Added `FontFace.GetGlyphBounds`, which gives a glyph's tight ink bounds (`GlyphBounds`, in font units) at the face's variation instance, and `FontFace.GetGlyphIntercepts`, which gives the x-intervals where a glyph's ink lies inside a horizontal band (for `text-decoration-skip-ink`). Both work for TrueType (simple and composite), CFF and CFF2 glyphs and need no new outline once the glyph's outline is cached; the span form of `GetGlyphIntercepts` allocates nothing once warm. Documentation: `docs/glyphs.md`.
 - Added dictionary word breaking for Thai, Lao, Khmer and Burmese, the scripts written without spaces between words. `LineBreakOptions` (`Dictionary`) with new `TextSegmentation.GetLineBreakOpportunities`, `GetLineBreakOpportunities(text, Span<LineBreakOpportunity>, options)` and `FillLineBreakOpportunities` overloads adds a break opportunity between the words of such a run; `GetWordBoundaries(text, language)`, `FillWordStarts(text, language, starts)` and `GetNextWordBoundary(text, language, index)` add the same word boundaries to UAX #29's. The existing overloads are unchanged. The words come from the ICU project's dictionary word lists (Unicode License v3, credited in THIRD-PARTY-NOTICES.md), kept as about 540 KB of embedded data, and the cut is the one that leaves the least text outside a word. Filling is allocation-free once the lists are loaded and takes time linear in the text. Method, data and known differences in docs/segmentation.md.
 - Added `TextSegmentation.GetPhraseBoundaries(text, language)` and `FillPhraseStarts(text, language, starts)`: Japanese phrase boundaries (a content word with the particles and auxiliaries attached, the units of CSS Text 4 `word-break: auto-phrase`). For a `ja` language the boundaries inside runs of kana, ideographs and East Asian punctuation come from a small integer linear model trained on the bunsetsu labels of UD Japanese-GSD (CC BY-SA 4.0; about 10 KB of weights, no allocation, linear time); everywhere else, and for any other language, they are the UAX #29 word boundaries. Held-out boundary F1 on the corpus is 0.98, and the output agrees with BudouX on real text at F1 0.92 to 0.95. Method, data and limits in `docs/segmentation.md`; training code in `tools/phrases/`. `LineBreakOptions.Phrases` and `Language` make the line-break overloads keep, inside Japanese runs, only the opportunities that are phrase starts (CSS Text 4 `word-break: auto-phrase`); they combine with `Dictionary`, and without a `ja` language the result is unchanged. For other languages the phrase methods return the word boundaries of `GetWordBoundaries(text, language)`.
+
+## [1.7.0-preview.4] - 2026-12-05
+
+- Prerelease of 1.7.0, with the changes listed under 1.7.0.
 
 ## [1.6.0] - 2026-12-03
 
@@ -71,6 +75,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - First version. Fonts: TrueType, OpenType with CFF outlines, TrueType Collections. Shaping: GSUB and GPOS with every lookup type and flag; Arabic, Indic, Universal Shaping Engine, Thai and Lao shapers. Unicode 17: bidi levels and order (UAX #9), line break opportunities (UAX #14), grapheme boundaries (UAX #29). Font fallback chain. Glyph outlines through a sink.
 - `TextShaping.ShapeRun` returns clusters that start at offset 0 and follow each other to the end of the text, even when the shaper drops characters (a joiner before an Indic letter).
 
+[1.7.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.7.0
 [1.7.0-preview.4]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.7.0-preview.4
 [1.6.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.6.0
 [1.5.1]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.5.1
