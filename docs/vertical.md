@@ -33,6 +33,8 @@ A font without vertical metrics falls back as browsers do: every glyph's advance
 - `ShapedCluster.YAdvance` and `ShapedClusterRange.YAdvance` are the sum of the cluster's glyphs; their `Advance` is 0. In a fallback chain each cluster's values are in its own face's font units.
 - A vertical run ignores the `rightToLeft` flag's effect on glyph offsets (no `RtlShift`); the flag still selects mirrored glyphs and Arabic-style joining as in a horizontal run.
 
+**Language.** `ShapingOptions.Language` maps BCP 47 tags as for horizontal text. Japanese and Korean have no mapping yet, so a caller that wants the font's Japanese (or Korean) forms in a vertical run passes the OpenType language system tag as given: `JAN` or `KOR` (the HarfBuzz comparison below names `JAN` for its `ja` cases).
+
 Orienting characters is the caller's: the vertical run is for characters that stand upright. Sideways characters are shaped as horizontal runs and rotated by the caller.
 
 ## Vertical_Orientation
