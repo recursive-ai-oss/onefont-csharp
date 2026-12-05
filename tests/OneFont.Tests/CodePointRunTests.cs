@@ -106,14 +106,22 @@ public class CodePointRunTests
             TextShaping.ShapeCodePoints(face, cps, clusters, run, false, null, ref script);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++)
+        // The runtime may still be recompiling hot methods (tiered compilation) during the first measured window, and that work is
+        // counted against this thread. A real per-call allocation shows up in every window, so measure up to three times and keep the least.
+        long allocated = long.MaxValue;
+        for (int attempt = 0; attempt < 3 && allocated != 0; attempt++)
         {
-            script = 0;
-            TextShaping.ShapeCodePoints(face, cps, clusters, run, false, null, ref script);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++)
+            {
+                script = 0;
+                TextShaping.ShapeCodePoints(face, cps, clusters, run, false, null, ref script);
+            }
+
+            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
         }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, allocated);
         Assert.True(run.Count >= cps.Length / 2);
     }
 }
