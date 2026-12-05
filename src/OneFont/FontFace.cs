@@ -78,9 +78,9 @@ public sealed class FontFace
     /// <param name="variations">The values to set.</param>
     /// <returns>The instance; this face itself when the font is not variable or the values give the default instance.</returns>
     /// <remarks>
-    /// Outlines of <c>glyf</c> fonts (<c>gvar</c>), advances and bearings (<c>HVAR</c>, else the glyph phantom points), font-wide metrics
+    /// Outlines of <c>glyf</c> fonts (<c>gvar</c>), advances and bearings (<c>HVAR</c>, else the glyph phantom points), vertical metrics (<c>VVAR</c>), font-wide metrics
     /// (<c>MVAR</c>), GPOS value and anchor deltas (GDEF variation store) and GSUB/GPOS <c>FeatureVariations</c> all follow the instance.
-    /// CFF2 outlines (<c>blend</c> and <c>vsindex</c>) vary too. Not applied: <c>avar</c> version 2 mappings, <c>cvar</c> and hinting, vertical metrics (<c>VVAR</c>),
+    /// CFF2 outlines (<c>blend</c> and <c>vsindex</c>) vary too. Not applied: <c>avar</c> version 2 mappings, <c>cvar</c> and hinting, the <c>gvar</c> phantom points that move vertical metrics in a font without <c>VVAR</c>,
     /// variation indices in GDEF ligature carets, <c>STAT</c>, and <c>FeatureVariations</c> conditions other than axis ranges; see docs/shaping.md.
     /// </remarks>
     public FontFace WithVariations(params ReadOnlySpan<FontVariation> variations)
@@ -293,6 +293,44 @@ public sealed class FontFace
     /// <param name="glyphId">The glyph id.</param>
     /// <returns>The advance.</returns>
     public int GetAdvance(int glyphId) => _data.GetAdvance(glyphId);
+
+    /// <summary>
+    /// Gets whether the font has vertical metrics: usable <c>vhea</c> and <c>vmtx</c> tables. Without them <see cref="GetVerticalAdvance"/>,
+    /// <see cref="GetVerticalOriginX"/> and <see cref="GetVerticalOriginY"/> give the fallback a browser uses (see their remarks).
+    /// </summary>
+    public bool HasVerticalMetrics => _data.HasVerticalMetrics;
+
+    /// <summary>
+    /// Gets how far a glyph advances the pen down a vertical column, in font units, as a positive number: its <c>vmtx</c> advance height
+    /// (with the <c>VVAR</c> deltas at a variable font's instance). A glyph id out of range gives the last long metric's advance.
+    /// </summary>
+    /// <remarks>
+    /// A font without vertical metrics (<see cref="HasVerticalMetrics"/> is <see langword="false"/>) gives the same value for every glyph:
+    /// the line's ascent plus descent (<see cref="FontMetrics.Ascender"/> minus <see cref="FontMetrics.Descender"/>), or the units per em when
+    /// that is not positive.
+    /// </remarks>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <returns>The advance height.</returns>
+    public int GetVerticalAdvance(int glyphId) => _data.GetVerticalAdvance(glyphId);
+
+    /// <summary>
+    /// Gets the x of a glyph's vertical origin, in font units to the right of the glyph's own origin: half its horizontal advance, which
+    /// centers the glyph in the column. Draw the glyph with its origin this far left of the column's center line.
+    /// </summary>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <returns>The distance, rounded down.</returns>
+    public int GetVerticalOriginX(int glyphId) => _data.GetVerticalOriginX(glyphId);
+
+    /// <summary>
+    /// Gets the y of a glyph's vertical origin, in font units above the glyph's own origin: the distance from the baseline up to the top of
+    /// the glyph's cell in the column. It is the <c>VORG</c> entry (or default) when the font has that table, else the top side bearing
+    /// from <c>vmtx</c> plus the glyph's highest point (OpenType, <c>vmtx</c>; 0 for a glyph without outline), with the <c>VVAR</c> deltas
+    /// at a variable font's instance.
+    /// </summary>
+    /// <remarks>A font without vertical metrics gives the line's ascent (<see cref="FontMetrics.Ascender"/>) for every glyph.</remarks>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <returns>The distance; positive when the cell's top is above the baseline.</returns>
+    public int GetVerticalOriginY(int glyphId) => _data.GetVerticalOriginY(glyphId);
 
     /// <summary>Gets a glyph's left side bearing in font units (<c>hmtx</c>).</summary>
     /// <param name="glyphId">The glyph id.</param>

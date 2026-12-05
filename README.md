@@ -13,10 +13,11 @@
 - **Unicode.** UAX #9 bidi (levels and visual order), UAX #14 line break opportunities and UAX #29 grapheme, word and sentence boundaries, on Unicode 17 data, passing the official conformance files; optional dictionary word breaking for Thai, Lao, Khmer and Burmese ([docs/segmentation.md](docs/segmentation.md)).
 - **Fallback.** A chain of up to 32 faces; each grapheme cluster is shaped with the first face that has its character, using that face's own tables.
 - **Outlines.** Glyph outlines as move, line, quadratic and cubic segments through a small sink interface.
+- **Vertical text.** Vertical metrics (`vhea`, `vmtx`, `VORG`, `VVAR`, with the browsers' fallback for a font without them), shaping for a vertical column (`ShapingOptions.Vertical`: `vert`, `vrt2` and `vkrn`, glyph advances and offsets from the vertical origin) and the Unicode Vertical_Orientation property (`UnicodeProperties.GetVerticalOrientation`). See [docs/vertical.md](docs/vertical.md).
 - **Ink bounds and skip-ink intercepts.** `GetGlyphBounds` and `GetGlyphIntercepts` give a glyph's tight bounds and where its ink crosses a horizontal band, without drawing it. See [docs/glyphs.md](docs/glyphs.md).
 - **Writing fonts.** Build an OpenType-CFF font from outlines, advances and a text-to-glyph map (`FontBuilder`), cut a TrueType or OpenType-CFF font down to the glyphs a document uses (`FontSubsetter`), and pack either as WOFF2 or WOFF (`WebFont`). See [docs/building.md](docs/building.md).
 
-Not in this package: reading WOFF and WOFF2, colour glyphs, hinting, vertical layout, and drawing text. OneFont shapes; laying out lines and painting glyphs is up to you.
+Not in this package: reading WOFF and WOFF2, colour glyphs, hinting, vertical line layout (the shaping and metrics for a vertical column are here, see [docs/vertical.md](docs/vertical.md)), and drawing text. OneFont shapes; laying out lines and painting glyphs is up to you.
 
 ## Use
 
@@ -85,7 +86,7 @@ Targets `net10.0`. No runtime dependencies.
 ## Quality
 
 - The shaper is compared with SixLabors.Fonts 2.1.3, used as a black box through its public API in the tests, on Latin, Greek, Cyrillic, Arabic, Hebrew and 17 complex scripts (1,042 cases); every difference is listed with its reason.
-- `LineBreakTest.txt`, `GraphemeBreakTest.txt`, `WordBreakTest.txt`, `SentenceBreakTest.txt`, `BidiTest.txt` and `BidiCharacterTest.txt` of Unicode 17 pass in full.
+- `LineBreakTest.txt`, `GraphemeBreakTest.txt`, `WordBreakTest.txt`, `SentenceBreakTest.txt`, `BidiTest.txt` and `BidiCharacterTest.txt` of Unicode 17 pass in full, and `UnicodeProperties.GetVerticalOrientation` equals `VerticalOrientation.txt` for every code point.
 - Hand-assembled GSUB and GPOS tables test every lookup type, format and flag.
 - A fuzz target (`fuzz/`) runs hostile fonts and text through the whole public surface under libFuzzer.
 

@@ -60,7 +60,7 @@ public sealed class FontFallbackChain
     /// </summary>
     /// <param name="text">The run. Lone surrogates are shaped as U+FFFD.</param>
     /// <param name="rightToLeft">Whether the run is right to left.</param>
-    /// <param name="options">Language, script, kerning and features; the defaults when <see langword="null"/>. Advances are in each cluster's own face's units: scale by <c>size / Faces[cluster.FaceIndex].UnitsPerEm</c>.</param>
+    /// <param name="options">Language, script, kerning and features; the defaults when <see langword="null"/>. Advances (and, for a vertical run, vertical advances and offsets) are in each cluster's own face's units: scale by <c>size / Faces[cluster.FaceIndex].UnitsPerEm</c>.</param>
     /// <returns>The clusters in logical order, covering the text without gaps.</returns>
     /// <exception cref="ArgumentException">The text is longer than <see cref="TextShaping.MaxRunLength"/>.</exception>
     /// <exception cref="FontFormatException">A font's data is malformed.</exception>
@@ -106,6 +106,7 @@ public sealed class FontFallbackChain
     {
         uint language = Languages.ToTag(options?.Language);
         FeatureSet features = TextShaping.FeaturesOf(options);
+        bool vertical = options?.Vertical ?? false;
         uint script = 0;
         int segmentStart = 0;
         int segmentFace = 0;
@@ -119,7 +120,7 @@ public sealed class FontFallbackChain
             int face = TextShaping.IsInvisible(cp) ? segmentFace : SelectFace(cp);
             if (face != segmentFace && i > segmentStart)
             {
-                TextShaping.ShapeInto(clusters, text[segmentStart..i], segmentStart, _faces[segmentFace], segmentFace, rightToLeft, language, features, ref script, options?.Script ?? 0);
+                TextShaping.ShapeInto(clusters, text[segmentStart..i], segmentStart, _faces[segmentFace], segmentFace, rightToLeft, language, features, ref script, options?.Script ?? 0, vertical);
                 segmentStart = i;
             }
 
@@ -127,6 +128,6 @@ public sealed class FontFallbackChain
             i += len;
         }
 
-        TextShaping.ShapeInto(clusters, text[segmentStart..], segmentStart, _faces[segmentFace], segmentFace, rightToLeft, language, features, ref script, options?.Script ?? 0);
+        TextShaping.ShapeInto(clusters, text[segmentStart..], segmentStart, _faces[segmentFace], segmentFace, rightToLeft, language, features, ref script, options?.Script ?? 0, vertical);
     }
 }

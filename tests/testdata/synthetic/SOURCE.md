@@ -11,5 +11,11 @@ Small fonts made for testing, with a few empty or rectangular glyphs. They are o
 | `variable-glyf.ttf` | CC0-1.0 | `f77c1074f98aa4855211b3f24e5b80fdbef4f20c0109b1dc1ce70d04f5aa508b` | TrueType outlines with `gvar`, `HVAR`, `MVAR`, axes `wght` 100-400-900 and `wdth` 75-100-125. `fsSelection` bit 7 is set and `hhea` equals the OS/2 typographic values. |
 | `variable-cff2.otf` | CC0-1.0 | `43a7505d853141729bdb08c4888d7bb0a0536ee784a851ec60f33b5815007884` | CFF2 outlines with `vsindex`, two font dictionaries chosen by an FDSelect of format 3, and `HVAR`. |
 | `variable-cff2-fdselect4.otf` | CC0-1.0 | `e3f095670846346db0c259c862b13678afe80f24eaffe55955e9111b906af3c3` | `variable-cff2.otf` with the FDSelect rewritten in format 4. |
+| `Vertical.ttf` | CC0-1.0 | `acc70e4ab8dac1b2f2077d3a4d9985e22b0465c58327a4d3e0c85d85dde4f13a` | Rectangles with `vhea` and `vmtx` (advance heights 900 and 1000) and no `VORG`; GSUB `vert` (A, U+3002), `vrt2` (U+4E8C, U+3002), horizontal `kern`, GPOS `vkrn` and `vpal`. Made by `tools/fonts/make-vertical-fonts.py`. |
+| `Vertical-None.ttf` | CC0-1.0 | `8540a08598494608ec5344a86c528345f3b38ecd5d38861cbd62007c93644eaa` | `Vertical.ttf` without `vhea` and `vmtx`: a font with no vertical metrics. |
+| `VerticalVar.ttf` | CC0-1.0 | `426a428fe35c7c702d12249f958531396dfbb4ca621550d64da4e491cb8765a8` | `Vertical.ttf` with a `wght` axis and a `VVAR` (advance heights +100, ideograph top side bearings +30 and A's -20 at weight 900). |
+| `VerticalVar-Vorg.ttf` | CC0-1.0 | `06cd5aadb1579d8b6ebc36cebd76ae112d0664b8523b4149f20e9e3794cf277e` | The same with a `VORG` table and a `VVAR` vertical origin map (+25 for the ideographs at weight 900). |
+
+The vertical fonts were made by `tools/fonts/make-vertical-fonts.py` with fontTools' font builder, feature compiler and variation builders; `tests/testdata/vertical/expected.json` holds HarfBuzz's output for them and for the committed Noto CJK subsets (`tools/fonts/make-vertical-data.py`).
 
 The files were built with fontTools as a black box (its font builder, feature compiler, variation builder and TTX text input). The family name strings were shortened in place (same length) and the table checksums recomputed; no table other than `name` and the `head` checksum adjustment differs.

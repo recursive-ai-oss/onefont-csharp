@@ -19,6 +19,7 @@ internal sealed class FontData
     private readonly ConcurrentDictionary<int, GlyphOutline> _outlines = new();
     private readonly ConcurrentDictionary<uint, int> _kerning = new();
     private readonly HvarTable? _hvar;
+    private readonly VerticalMetrics? _vertical;
     private readonly int[]? _advanceCache;
     private readonly int[]? _lsbCache;
 
@@ -177,6 +178,9 @@ internal sealed class FontData
         {
             _kern = KernTable.Create(kern);
         }
+
+        // Vertical metrics (vhea, vmtx, VORG, VVAR); a font without usable vhea and vmtx has none and gets the fallbacks below.
+        _vertical = VerticalMetrics.TryCreate(_tables, NumGlyphs, Coordinates);
 
         if (Coordinates.Length > 0 && _tables.TryGetValue(Be.Tag("MVAR"), out ReadOnlyMemory<byte> mv) && MvarTable.Create(mv) is { } mvar)
         {
@@ -390,6 +394,58 @@ internal sealed class FontData
         }
 
         return ItemVariationStore.RoundHalfUp(delta);
+    }
+
+    /// <summary>Whether the font has vertical metrics: usable <c>vhea</c> and <c>vmtx</c> tables.</summary>
+    public bool HasVerticalMetrics => _vertical is not null;
+
+    /// <summary>
+    /// The ascent and descent the line is measured with: the OS/2 typographic values when the font asks for them (fsSelection bit 7) or
+    /// has no usable <c>hhea</c> ones, else <c>hhea</c>. The descent is negative below the baseline.
+    /// </summary>
+    public int LineAscender => HasOs2Metrics && (UseTypoMetrics || (Ascender == 0 && Descender == 0)) ? TypoAscender : Ascender;
+
+    /// <summary>See <see cref="LineAscender"/>.</summary>
+    public int LineDescender => HasOs2Metrics && (UseTypoMetrics || (Ascender == 0 && Descender == 0)) ? TypoDescender : Descender;
+
+    /// <summary>
+    /// The advance height of a glyph in a vertical column, in font units: <c>vmtx</c> (with <c>VVAR</c> at a varied instance), or for a
+    /// font without vertical metrics the line's ascent plus descent (the same for every glyph; the units per em when that is not positive).
+    /// </summary>
+    public int GetVerticalAdvance(int glyph)
+    {
+        if (_vertical is not null)
+        {
+            return _vertical.GetAdvance(glyph);
+        }
+
+        int h = LineAscender - LineDescender;
+        return h > 0 ? h : UnitsPerEm;
+    }
+
+    /// <summary>The x of the vertical origin, in font units from the glyph's own origin: half the horizontal advance, which centers the glyph in the column.</summary>
+    public int GetVerticalOriginX(int glyph) => GetAdvance(glyph) >> 1;
+
+    /// <summary>
+    /// The y of the vertical origin, in font units above the glyph's own origin: how far the top of the glyph's cell lies above its
+    /// baseline. From <c>VORG</c> when the font has it, else the top side bearing plus the glyph's top (OpenType, <c>vmtx</c>); for a
+    /// font without vertical metrics the line's ascent.
+    /// </summary>
+    public int GetVerticalOriginY(int glyph)
+    {
+        if (_vertical is null)
+        {
+            return LineAscender;
+        }
+
+        if (_vertical.TryGetOriginY(glyph, out int y))
+        {
+            return y;
+        }
+
+        GlyphOutline outline = GetOutlineOrEmpty(glyph);
+        int top = outline.IsEmpty ? 0 : ItemVariationStore.RoundHalfUp(outline.ControlBox().MaxY);
+        return _vertical.GetTopSideBearing(glyph) + top;
     }
 
     /// <summary>Left side bearing in font units.</summary>

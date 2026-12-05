@@ -575,6 +575,13 @@ internal sealed partial class Engine
         p.Cursive = false;
     }
 
+    /// <summary>Whether glyph <paramref name="i"/> is a mark (not cursive) attached to an earlier glyph, whose position <see cref="ResolveAttachments"/> derives from that glyph's.</summary>
+    public static bool IsAttachedToEarlier(GlyphBuffer buffer, int i)
+    {
+        ref GlyphPos p = ref buffer.Pos[i];
+        return !p.Cursive && p.AttachTo >= 0 && p.AttachTo < i;
+    }
+
     /// <summary>
     /// Turns attachments into offsets once all positioning lookups have run. Glyphs are visited left to right, so a mark on a mark
     /// finds its base already placed. A mark sits at its base's offset plus the anchor difference, minus the pen travel between the two
@@ -586,7 +593,7 @@ internal sealed partial class Engine
     /// base instead of after it, so it moves by the pen travel between the two plus its own advance, and by the shift of its target
     /// (a mark on a mark). Glyphs that are not attached do not move: positions given as an advance change stay an advance change.
     /// </remarks>
-    public static void ResolveAttachments(GlyphBuffer buffer)
+    public static void ResolveAttachments(GlyphBuffer buffer, bool vertical = false)
     {
         GlyphPos[] pos = buffer.Pos;
         long[]? prefix = null;
@@ -632,11 +639,20 @@ internal sealed partial class Engine
                     prefix[0] = 0;
                     for (int k = 0; k < buffer.Count; k++)
                     {
-                        prefix[k + 1] = prefix[k] + pos[k].XAdvance;
+                        prefix[k + 1] = prefix[k] + (vertical ? pos[k].YAdvance : pos[k].XAdvance);
                     }
                 }
 
                 long travel = prefix[i] - prefix[t];
+                if (vertical)
+                {
+                    // Down a column the pen travels along y (YAdvance counts downward here): the mark's own pen is lower than the
+                    // base's by that distance, so its offset rises by it; along x the two pens coincide.
+                    pos[i].XOffset = (int)Math.Clamp((long)pos[t].XOffset + pos[i].AttachX + pos[i].XOffset, int.MinValue / 2, int.MaxValue / 2);
+                    pos[i].YOffset = (int)Math.Clamp(pos[i].YOffset + (long)pos[t].YOffset + pos[i].AttachY + travel, int.MinValue / 2, int.MaxValue / 2);
+                    continue;
+                }
+
                 pos[i].XOffset = (int)Math.Clamp(pos[t].XOffset + pos[i].AttachX - travel + pos[i].XOffset, int.MinValue / 2, int.MaxValue / 2);
                 pos[i].YOffset += pos[t].YOffset + pos[i].AttachY;
                 pos[i].RtlShift = (int)Math.Clamp(travel + pos[i].XAdvance + pos[t].RtlShift, int.MinValue / 2, int.MaxValue / 2);

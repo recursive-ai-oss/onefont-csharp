@@ -18,6 +18,9 @@ internal struct ShapedRunGlyph
     public int XAdvance;
     public int XOffset;
     public int YOffset;
+
+    /// <summary>The change of the pen position along y; 0 in a horizontal run, negative (down) in a vertical one.</summary>
+    public int YAdvance;
 }
 
 /// <summary>
@@ -33,10 +36,10 @@ internal static class TextShaper
     /// by their mirror image (unless the font's rtlm lookups do it), and each glyph's offset is given for display order, which the
     /// caller produces by reversing the glyphs (see <see cref="GlyphPos.RtlShift"/>).
     /// </remarks>
-    public static void Shape(FontData face, ReadOnlySpan<int> codePoints, ReadOnlySpan<int> clusters, uint language, FeatureSet features, List<ShapedRunGlyph> output, bool rtl = false)
+    public static void Shape(FontData face, ReadOnlySpan<int> codePoints, ReadOnlySpan<int> clusters, uint language, FeatureSet features, List<ShapedRunGlyph> output, bool rtl = false, bool vertical = false)
     {
         uint script = 0;
-        Shape(face, codePoints, clusters, language, features, output, rtl, ref script);
+        Shape(face, codePoints, clusters, language, features, output, rtl, ref script, 0, vertical);
     }
 
     /// <summary>
@@ -45,7 +48,7 @@ internal static class TextShaper
     /// splits a paragraph into runs by direction passes the same variable along so a run of digits after Arabic is shaped as Arabic.
     /// A non-zero <paramref name="forcedScript"/> shapes the whole run as that script instead of working it out from the characters.
     /// </summary>
-    public static void Shape(FontData face, ReadOnlySpan<int> codePoints, ReadOnlySpan<int> clusters, uint language, FeatureSet features, List<ShapedRunGlyph> output, bool rtl, ref uint script, uint forcedScript = 0)
+    public static void Shape(FontData face, ReadOnlySpan<int> codePoints, ReadOnlySpan<int> clusters, uint language, FeatureSet features, List<ShapedRunGlyph> output, bool rtl, ref uint script, uint forcedScript = 0, bool vertical = false)
     {
         int n = codePoints.Length;
         int start = 0;
@@ -110,7 +113,7 @@ internal static class TextShaper
 
             try
             {
-                ShapeBuffer(face, buffer, shaper, runScript, language, features, end - start, output, rtl);
+                ShapeBuffer(face, buffer, shaper, runScript, language, features, end - start, output, rtl, vertical);
             }
             finally
             {
@@ -132,7 +135,7 @@ internal static class TextShaper
             buffer.Add(new GlyphInfo { Glyph = glyphs[k], Cluster = k, CodePoint = 0x41, Class = cls });
         }
 
-        ShapeBuffer(face, buffer, GenericShaper.Instance, Tag.Latn, language, features, glyphs.Length, output, false);
+        ShapeBuffer(face, buffer, GenericShaper.Instance, Tag.Latn, language, features, glyphs.Length, output, false, false);
     }
 
     // How many glyphs a syllable shaper handles at a time.
@@ -166,7 +169,7 @@ internal static class TextShaper
         return complex ?? GenericShaper.Instance;
     }
 
-    private static void ShapeBuffer(FontData face, GlyphBuffer buffer, ScriptShaper shaper, uint script, uint language, FeatureSet features, int textLength, List<ShapedRunGlyph> output, bool rtl)
+    private static void ShapeBuffer(FontData face, GlyphBuffer buffer, ScriptShaper shaper, uint script, uint language, FeatureSet features, int textLength, List<ShapedRunGlyph> output, bool rtl, bool vertical)
     {
         if (shaper.Reorders && buffer.Count > 2 * ChunkGlyphs)
         {
@@ -184,7 +187,7 @@ internal static class TextShaper
                         part.Add(buffer[i]);
                     }
 
-                    ShapeBuffer(face, part, shaper, script, language, features, part.Count, output, rtl);
+                    ShapeBuffer(face, part, shaper, script, language, features, part.Count, output, rtl, vertical);
                 }
                 finally
                 {
@@ -198,7 +201,7 @@ internal static class TextShaper
         }
 
         OtFace layout = face.Layout;
-        ShapePlan plan = layout.GetPlan(shaper, script, language, features, rtl);
+        ShapePlan plan = layout.GetPlan(shaper, script, language, features, rtl, vertical);
         if (rtl && !plan.HasRtlm)
         {
             // Characters with a mirror image show it in right-to-left text (UAX #9 L4); a font that has the mirror glyph is
@@ -274,6 +277,12 @@ internal static class TextShaper
         for (int i = 0; i < count; i++)
         {
             buffer.Pos[i].XAdvance = face.GetAdvance(buffer[i].Glyph);
+            if (vertical)
+            {
+                // The pen moves down the column by the glyph's advance height (positive here, negated on output); vkrn and other
+                // GPOS value records add their YAdvance to it (OpenType GPOS ValueRecord: advance height adjustment for vertical layout).
+                buffer.Pos[i].YAdvance = face.GetVerticalAdvance(buffer[i].Glyph);
+            }
         }
 
         if (layout.Gpos is { } gpos && plan.Gpos.Length > 0)
@@ -291,16 +300,33 @@ internal static class TextShaper
                 if (buffer[i].Class == Gdef.ClassMark)
                 {
                     buffer.Pos[i].XAdvance = 0;
+                    buffer.Pos[i].YAdvance = 0;
+                }
+            }
+        }
+
+        if (vertical)
+        {
+            // Each glyph is drawn from the vertical origin of its cell, which sits at the pen: its own origin lies left of and below that
+            // point by the vertical origin (x: half the horizontal advance, y: from VORG, vmtx or the ascent). A mark attached to a base
+            // takes its place from the base's position instead, so only the other glyphs get the shift.
+            for (int i = 0; i < count; i++)
+            {
+                if (!Engine.IsAttachedToEarlier(buffer, i))
+                {
+                    buffer.Pos[i].XOffset -= face.GetVerticalOriginX(buffer[i].Glyph);
+                    buffer.Pos[i].YOffset -= face.GetVerticalOriginY(buffer[i].Glyph);
                 }
             }
         }
 
         if (layout.Gpos is not null && plan.Gpos.Length > 0)
         {
-            Engine.ResolveAttachments(buffer);
+            Engine.ResolveAttachments(buffer, vertical);
         }
 
-        if (!plan.HasGposKern && face.HasLegacyKerning && (!features.TryGet(Tag.Kern, out int kern) || kern != 0))
+        // The legacy kern table is horizontal pair kerning: a vertical run never uses it.
+        if (!vertical && !plan.HasGposKern && face.HasLegacyKerning && (!features.TryGet(Tag.Kern, out int kern) || kern != 0))
         {
             for (int i = 0; i + 1 < count; i++)
             {
@@ -326,9 +352,10 @@ internal static class TextShaper
                 GlyphId = info.Glyph,
                 Cluster = info.Cluster,
                 CodePoint = info.CodePoint,
-                XAdvance = pos.XAdvance,
-                XOffset = rtl ? pos.XOffset + pos.RtlShift : pos.XOffset,
+                XAdvance = vertical ? 0 : pos.XAdvance,
+                XOffset = rtl && !vertical ? pos.XOffset + pos.RtlShift : pos.XOffset,
                 YOffset = pos.YOffset,
+                YAdvance = vertical ? -pos.YAdvance : 0,
             });
         }
     }
