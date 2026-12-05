@@ -89,7 +89,7 @@ of the same script; boundary precision/recall/F1 of this method against the refe
 
 ## Limits
 
-- Time and memory are linear in the length of a run; a run of 800,000 letters takes well under a second.
+- Time and memory are linear in the length of a run; the tests cover a run of 800,000 letters.
 - `GetNextWordBoundary(text, language, index)` inside a run costs the rest of the run, because the cut depends on all of it; walk a long run with
   `FillWordStarts` or `GetWordBoundaries`.
 - The methods allocate nothing once the lists of the scripts in the text are loaded, apart from pooled buffers; the first call for a script
