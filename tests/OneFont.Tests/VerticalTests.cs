@@ -271,8 +271,11 @@ public class VerticalTests
         int two = face.GetGlyphIndex(0x4E8C);
         int stop = face.GetGlyphIndex(0x3002);
 
-        List<CodePointGlyph> v = Shape(face, "A\u4E8C\u3002", Vertical());
+        List<CodePointGlyph> v = Shape(face, "A\u4E8C\u3002", Vertical("vrt2"));
         Assert.Equal([a + 1, two + 1, stop + 1], v.Select(g => g.GlyphId)); // A.vert, uni4E8C.vrt2, uni3002.vert
+
+        // vrt2 is off unless asked for.
+        Assert.Equal([a + 1, two, stop + 1], Shape(face, "A\u4E8C\u3002", Vertical()).Select(g => g.GlyphId));
 
         List<CodePointGlyph> h = Shape(face, "A\u4E8C\u3002", new ShapingOptions());
         Assert.Equal([a, two, stop], h.Select(g => g.GlyphId));
@@ -285,9 +288,9 @@ public class VerticalTests
         FontFace face = Load(Plain);
         int a = face.GetGlyphIndex('A');
         int two = face.GetGlyphIndex(0x4E8C);
-        Assert.Equal([a, two], Shape(face, "A\u4E8C", Vertical("-vert", "-vrt2")).Select(g => g.GlyphId));
-        Assert.Equal([a, two + 1], Shape(face, "A\u4E8C", Vertical("-vert")).Select(g => g.GlyphId));
-        Assert.Equal([a + 1, two], Shape(face, "A\u4E8C", Vertical("-vrt2")).Select(g => g.GlyphId));
+        Assert.Equal([a, two], Shape(face, "A\u4E8C", Vertical("-vert")).Select(g => g.GlyphId));
+        Assert.Equal([a, two + 1], Shape(face, "A\u4E8C", Vertical("-vert", "vrt2")).Select(g => g.GlyphId));
+        Assert.Equal([a + 1, two + 1], Shape(face, "A\u4E8C", Vertical("vrt2")).Select(g => g.GlyphId));
 
         // vert asked for in a horizontal run works too.
         var horizontal = new ShapingOptions();
@@ -316,13 +319,14 @@ public class VerticalTests
         FontFace face = Load(Plain);
         const string pair = "\u4E00\u4E8C";
 
-        // vkrn (-120 on the first glyph's advance height) is on by default; the horizontal kern pair of the same glyphs (-60) is not.
-        List<CodePointGlyph> v = Shape(face, pair, Vertical("-vrt2"));
+        // vkrn (-120 on the first glyph's advance height) applies when asked for; the horizontal kern pair of the same glyphs (-60) never does.
+        Assert.Equal([-1000, -1000], Shape(face, pair, Vertical()).Select(g => g.YAdvance)); // off by default
+        List<CodePointGlyph> v = Shape(face, pair, Vertical("vkrn"));
         Assert.Equal([-880, -1000], v.Select(g => g.YAdvance));
         Assert.Equal([0, 0], v.Select(g => g.XAdvance));
 
-        // The user can turn vkrn off and kern on: kern never reaches the advances of a vertical run.
-        List<CodePointGlyph> off = Shape(face, pair, Vertical("-vrt2", "-vkrn", "kern"));
+        // The user can ask for kern with vkrn off: kern never reaches the advances of a vertical run.
+        List<CodePointGlyph> off = Shape(face, pair, Vertical("kern"));
         Assert.Equal([-1000, -1000], off.Select(g => g.YAdvance));
 
         // A horizontal run is kerned and has no vertical advance.
@@ -331,7 +335,7 @@ public class VerticalTests
         Assert.Equal([0, 0], h.Select(g => g.YAdvance));
 
         // A positive value lengthens the advance (the second vkrn pair): the advance height 1000 plus 70.
-        Assert.Equal([-1070, -1000], Shape(face, "\u4E8C\u65E5", Vertical("-vrt2")).Select(g => g.YAdvance));
+        Assert.Equal([-1070, -1000], Shape(face, "\u4E8C\u65E5", Vertical("vkrn")).Select(g => g.YAdvance));
     }
 
     [Fact]
@@ -487,9 +491,7 @@ public class VerticalTests
         };
         var variations = c.GetProperty("variations").EnumerateObject().Select(p => (p.Name, (float)p.Value.GetDouble())).ToArray();
         FontFace face = Load(file, variations);
-        // OpenType language system tags are accepted as given; "ja" itself has no mapping to JAN yet, so the Japanese cases name it.
-        string language = c.GetProperty("language").GetString()! == "ja" ? "JAN" : c.GetProperty("language").GetString()!;
-        var options = new ShapingOptions { Vertical = true, Language = language };
+        var options = new ShapingOptions { Vertical = true, Language = c.GetProperty("language").GetString() };
         foreach (JsonProperty f in c.GetProperty("features").EnumerateObject())
         {
             options.Features.Add(new FontFeature(f.Name, f.Value.GetBoolean() ? 1 : 0));

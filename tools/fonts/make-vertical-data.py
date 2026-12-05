@@ -5,7 +5,7 @@ Usage: make-vertical-data.py <repo-root>
 Requires uharfbuzz (HarfBuzz as a black box: nothing of its source is read; only its output is recorded).
 Each case is a text, a font (and variation instance), the feature settings given to both engines and HarfBuzz's glyphs for direction
 ttb: glyph id, cluster, x advance, y advance, x offset, y offset. The tests shape the same case with ShapingOptions.Vertical and compare.
-vkrn is always set explicitly because HarfBuzz leaves it off by default and this library turns it on.
+vrt2 and vkrn are off by default in both engines; most cases set them explicitly, the cases noted as defaults set nothing.
 """
 import json
 import os
@@ -27,12 +27,16 @@ JA = "\u65e5\u672c\u8a9e"
 CASES = []
 
 
-def case(font, text, features, variations=None, script="Hani", language="ja", note="", ignore=""):
-    # HarfBuzz leaves vrt2 (like vkrn) off in vertical text and this library turns it on, so both engines are given it explicitly.
-    features = {"vrt2": True, **features}
+def case(font, text, features, variations=None, script="Hani", language="ja", note="", ignore="", plain=False):
+    # Cases give vrt2 and vkrn explicitly unless they are the defaults cases; both engines leave them off by default.
+    if not plain:
+        features = {"vrt2": True, **features}
     CASES.append(dict(font=font, text=text, features=features, variations=variations or {}, script=script, language=language, note=note, ignore=ignore))
 
 
+case("cjk", JA, {}, note="defaults", plain=True)
+case("vert", "\u4e00\u4e8c\u65e5", {}, note="defaults", plain=True)
+case("vert", "A\u3002\u4e8c", {}, note="defaults", plain=True)
 for vkrn in (True, False):
     case("cjk", JA, {"vkrn": vkrn})
     case("cjk", "\u3048\u3064\u3084\u3048\u3064", {"vkrn": vkrn})

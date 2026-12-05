@@ -22,7 +22,7 @@ A font without vertical metrics falls back as browsers do: every glyph's advance
 
 `ShapingOptions.Vertical = true` shapes the run for a column; it works with every entry point (`ShapeRun` in its list and `ShapedRun` forms, `ShapeCodePoints`, `FontFallbackChain.ShapeRun`) and changes nothing else about them: clusters, script runs, Indic and Arabic reordering and the carried script behave as in a horizontal run.
 
-**Features.** In a vertical run these are on unless the caller says otherwise: the shaper's own defaults, plus `vert`, `vrt2` and `vkrn`. These are off: `kern`, `curs` and `dist` for every script, and in the simple scripts (the generic shaper) also `liga`, `clig`, `calt` and `rclt`, which are horizontal-text features. `vpal` and `vhal` are off (they change the design of the glyphs; a caller opts in). `ShapingOptions.Features` and `Kerning` are applied after these defaults and win, so `FontFeature.Off("vrt2")` or `FontFeature.On("liga")` work in a vertical run. `vert` and `vrt2` run with the other substitutions in lookup-list order. The legacy `kern` table is never used in a vertical run.
+**Features.** In a vertical run these are on unless the caller says otherwise: the shaper's own defaults, plus `vert`. These are off: `kern`, `curs` and `dist` for every script, and in the simple scripts (the generic shaper) also `liga`, `clig`, `calt` and `rclt`, which are horizontal-text features. `vrt2`, `vkrn`, `vpal` and `vhal` are off as well, as in HarfBuzz: `vrt2` can pre-rotate glyphs that a caller sets sideways itself (which would then rotate twice), `vkrn` changes advances a caller may want to place itself, and `vpal` and `vhal` change the design of the glyphs; a caller opts in with `FontFeature.On`. `ShapingOptions.Features` and `Kerning` are applied after these defaults and win, so `FontFeature.On("vrt2")`, `FontFeature.On("vkrn")` or `FontFeature.On("liga")` work in a vertical run. `vert` (and `vrt2` or `vkrn` when asked for) run with the other substitutions in lookup-list order. The legacy `kern` table is never used in a vertical run.
 
 **Positions.** A vertical run is shaped as a column whose pen starts at the top of the first glyph's cell:
 
@@ -33,7 +33,7 @@ A font without vertical metrics falls back as browsers do: every glyph's advance
 - `ShapedCluster.YAdvance` and `ShapedClusterRange.YAdvance` are the sum of the cluster's glyphs; their `Advance` is 0. In a fallback chain each cluster's values are in its own face's font units.
 - A vertical run ignores the `rightToLeft` flag's effect on glyph offsets (no `RtlShift`); the flag still selects mirrored glyphs and Arabic-style joining as in a horizontal run.
 
-**Language.** `ShapingOptions.Language` maps BCP 47 tags as for horizontal text. Japanese and Korean have no mapping yet, so a caller that wants the font's Japanese (or Korean) forms in a vertical run passes the OpenType language system tag as given: `JAN` or `KOR` (the HarfBuzz comparison below names `JAN` for its `ja` cases).
+**Language.** `ShapingOptions.Language` maps BCP 47 tags as for horizontal text; `ja` selects the `JAN ` language system and `ko` `KOR `.
 
 Orienting characters is the caller's: the vertical run is for characters that stand upright. Sideways characters are shaped as horizontal runs and rotated by the caller.
 
@@ -45,8 +45,7 @@ Orienting characters is the caller's: the vertical run is for characters that st
 
 Measured with uharfbuzz 0.57.0 (direction `ttb`); the committed expectations are in `tests/testdata/vertical/expected.json`, made by `tools/fonts/make-vertical-data.py`, and on the cases listed there glyph ids, clusters, advances and offsets are equal. The sign and unit conventions are HarfBuzz's: `x_advance` 0, `y_advance` negative, offsets from the vertical origin. The differences:
 
-- **`vrt2`.** HarfBuzz leaves `vrt2` off in vertical text and applies `vert` only. OneFont turns both on. The OpenType feature registry describes `vrt2` as the vertical alternates feature that supersedes `vert` where a font has both. Fonts such as the Noto CJK ones define `vrt2` with the same substitutions as `vert`, so the result is the same; a font whose `vrt2` also rotates Latin glyphs would differ, and `FontFeature.Off("vrt2")` restores HarfBuzz's behavior.
-- **`vkrn`.** HarfBuzz leaves `vkrn` off by default; OneFont turns it on (the registry lists `vkrn` as vertical kerning, the vertical counterpart of the default `kern`).
+- **`vrt2` and `vkrn`.** Same defaults as HarfBuzz: both are off in a vertical run and `vert` is on. The goldens give HarfBuzz and OneFont the same explicit settings, plus default cases with none.
 - **No vertical metrics.** The advance (ascent plus descent) and the x origin (half the advance) equal HarfBuzz's. For the y origin HarfBuzz centers the glyph's ink box in that advance; OneFont puts the origin at the ascent, the rule browsers use, so a glyph sits at the same height whatever its shape. OneFont's y offsets are therefore not compared with HarfBuzz's for such fonts.
 - **`VVAR` top side bearing.** At a varied instance of a font with `VVAR` and no `VORG`, OneFont adds the top side bearing delta to the origin as the `VVAR` specification defines; HarfBuzz leaves the origin where the instance's outline puts it. Advance height and `VORG` origin deltas agree.
 - **`gvar` phantom points.** Not applied (see above); HarfBuzz applies them to TrueType glyphs without `VVAR`.

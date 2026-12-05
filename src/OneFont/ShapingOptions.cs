@@ -23,7 +23,7 @@ public sealed class ShapingOptions
 
     /// <summary>
     /// Gets or sets whether the run is shaped for a vertical column, characters stacked top to bottom. The default is <see langword="false"/>.
-    /// A vertical run turns on the font's vertical forms (GSUB <c>vert</c> and <c>vrt2</c>) and vertical kerning (<c>vkrn</c>) and turns off
+    /// A vertical run turns on the font's vertical forms (GSUB <c>vert</c>; <c>vrt2</c> and the vertical kerning <c>vkrn</c> are left to <see cref="Features"/>) and turns off
     /// the features that are for horizontal text (<c>kern</c>, <c>curs</c>, <c>dist</c>, and in the simple scripts <c>liga</c>, <c>clig</c>,
     /// <c>calt</c> and <c>rclt</c>); <see cref="Features"/> still win. Every glyph then has <see cref="ShapedGlyph.XAdvance"/> 0 and a negative
     /// <see cref="ShapedGlyph.YAdvance"/> (minus its advance height from <see cref="FontFace.GetVerticalAdvance"/> plus positioning adjustments), and

@@ -66,8 +66,6 @@ public class ChineseLanguageTests
     [Theory]
     [InlineData(null)]
     [InlineData("en")]
-    [InlineData("ja")]
-    [InlineData("ko")]
     public void OtherLanguagesKeepTheDefaultShapes(string? language)
     {
         Assert.Equal("550 551 553 547 549 548", RunText.Gids(Text, Cjk, new ShapingOptions { Language = language }));

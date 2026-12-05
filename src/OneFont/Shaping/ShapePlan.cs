@@ -261,13 +261,13 @@ internal sealed class ShapePlan
 
     private const uint TagRvrn = 0x7276726E;
 
-    // Which features a vertical run has on unless the user says otherwise. The vertical forms (vert, vrt2) and vertical kerning (vkrn)
-    // are on; the features that exist for horizontal text are off: horizontal kerning and cursive attachment never apply down a column,
+    // Which features a vertical run has on unless the user says otherwise. The vertical forms (vert) are on; vrt2 (which may pre-rotate
+    // glyphs a caller rotates itself) and vkrn are left to the caller, as in the black-box reference; the features that exist for horizontal text are off: horizontal kerning and cursive attachment never apply down a column,
     // and in the simple scripts neither do the ligature and contextual features of horizontal text (liga, clig, calt, rclt, dist). The
     // complex-script shapers keep the rest of their own lists, whose joining and reordering features do not depend on the direction.
     private static int VerticalDefault(ScriptShaper shaper, uint tag, bool rtl)
     {
-        if (tag == Tag.Vert || tag == Tag.Vrt2 || tag == Tag.Vkrn)
+        if (tag == Tag.Vert)
         {
             return 1;
         }

@@ -12,7 +12,7 @@ internal static class Languages
         ["nb"] = "NOR", ["no"] = "NOR", ["nn"] = "NYN", ["pl"] = "PLK", ["pt"] = "PTG", ["ro"] = "ROM", ["ru"] = "RUS",
         ["sr"] = "SRB", ["sk"] = "SKY", ["sl"] = "SLV", ["es"] = "ESP", ["sv"] = "SVE", ["tr"] = "TRK", ["az"] = "AZE",
         ["uk"] = "UKR", ["vi"] = "VIT", ["cy"] = "WEL", ["gd"] = "GAE", ["mi"] = "MAO", ["sm"] = "SMO", ["haw"] = "HAW",
-        ["nv"] = "NAV", ["ro-md"] = "MOL", ["tt"] = "TAT", ["ky"] = "KIR", ["tg"] = "TAJ", ["cv"] = "CHU",
+        ["nv"] = "NAV", ["ro-md"] = "MOL", ["tt"] = "TAT", ["ky"] = "KIR", ["tg"] = "TAJ", ["cv"] = "CHU", ["ja"] = "JAN", ["ko"] = "KOR",
     };
 
     /// <summary>The language system tag as the four bytes stored in a font (space padded); 0 for no language or one without a tag here.</summary>
