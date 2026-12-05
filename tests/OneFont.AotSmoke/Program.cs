@@ -40,6 +40,7 @@ internal static class Program
         Check("line breaks", breaks[3] == LineBreakOpportunity.Allowed && breaks[1] == LineBreakOpportunity.None);
         Check("graphemes", ((ReadOnlySpan<int>)TextSegmentation.GetGraphemeBoundaries("e\u0301a")).SequenceEqual([0, 2, 3]));
         Check("word boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetWordBoundaries("can't go")).SequenceEqual([0, 5, 6, 8]));
+        Check("phrase boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetPhraseBoundaries("今日は天気がいいですね。", "ja")).SequenceEqual([0, 3, 6, 12]));
         Check("sentence boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetSentenceBoundaries("Hi. Yo!")).SequenceEqual([0, 4, 7]));
 
         // Variable fonts: a TrueType and a CFF2 instance differ from their default, in outlines and advances.

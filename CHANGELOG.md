@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Added `TextSegmentation.GetPhraseBoundaries(text, language)` and `FillPhraseStarts(text, language, starts)`: Japanese phrase boundaries (a content word with the particles and auxiliaries attached, the units of CSS Text 4 `word-break: auto-phrase`). For a `ja` language the boundaries inside runs of kana, ideographs and East Asian punctuation come from a small integer linear model trained on the bunsetsu labels of UD Japanese-GSD (CC BY-SA 4.0; about 10 KB of weights, no allocation, linear time); everywhere else, and for any other language, they are the UAX #29 word boundaries. Held-out boundary F1 on the corpus is 0.98, and the output agrees with BudouX on real text at F1 0.92 to 0.95. Method, data and limits in `docs/segmentation.md`; training code in `tools/phrases/`.
+
 ## [1.6.0] - 2026-12-03
 
 - Added font building: `FontBuilder` makes an OpenType font with CFF outlines from glyph outlines, advances, a caller-supplied code point to glyph map, ligature sequences (a run of code points to one glyph, through a GSUB lookup under `ccmp` and `rlig`, which browsers apply even when `font-variant-ligatures: none` or `letter-spacing` is set) and optional vertical metrics (`vhea`, `vmtx`, `VORG`). `GlyphOutlineBuilder` creates `GlyphOutline` values from path segments.

@@ -4,7 +4,7 @@ using OneFont.Unicode;
 namespace OneFont;
 
 /// <summary>Unicode text segmentation: where a line may break (UAX #14) and where a user-perceived character, a word or a sentence ends (UAX #29).</summary>
-public static class TextSegmentation
+public static partial class TextSegmentation
 {
     /// <summary>
     /// Finds the line break opportunities of a text with the default rules of the Unicode line breaking algorithm (UAX #14). The small kana
