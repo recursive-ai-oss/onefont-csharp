@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Added dictionary word breaking for Thai, Lao, Khmer and Burmese, the scripts written without spaces between words. `LineBreakOptions` (`Dictionary`) with new `TextSegmentation.GetLineBreakOpportunities`, `GetLineBreakOpportunities(text, Span<LineBreakOpportunity>, options)` and `FillLineBreakOpportunities` overloads adds a break opportunity between the words of such a run; `GetWordBoundaries(text, language)`, `FillWordStarts(text, language, starts)` and `GetNextWordBoundary(text, language, index)` add the same word boundaries to UAX #29's. The existing overloads are unchanged. The words come from the ICU project's dictionary word lists (Unicode License v3, credited in THIRD-PARTY-NOTICES.md), kept as about 540 KB of embedded data, and the cut is the one that leaves the least text outside a word. Filling is allocation-free once the lists are loaded and takes time linear in the text. Method, data and known differences in docs/segmentation.md.
+
 ## [1.6.0] - 2026-12-03
 
 - Added font building: `FontBuilder` makes an OpenType font with CFF outlines from glyph outlines, advances, a caller-supplied code point to glyph map, ligature sequences (a run of code points to one glyph, through a GSUB lookup under `ccmp` and `rlig`, which browsers apply even when `font-variant-ligatures: none` or `letter-spacing` is set) and optional vertical metrics (`vhea`, `vmtx`, `VORG`). `GlyphOutlineBuilder` creates `GlyphOutline` values from path segments.
