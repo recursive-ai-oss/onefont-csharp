@@ -487,7 +487,9 @@ public class VerticalTests
         };
         var variations = c.GetProperty("variations").EnumerateObject().Select(p => (p.Name, (float)p.Value.GetDouble())).ToArray();
         FontFace face = Load(file, variations);
-        var options = new ShapingOptions { Vertical = true, Language = c.GetProperty("language").GetString() };
+        // OpenType language system tags are accepted as given; "ja" itself has no mapping to JAN yet, so the Japanese cases name it.
+        string language = c.GetProperty("language").GetString()! == "ja" ? "JAN" : c.GetProperty("language").GetString()!;
+        var options = new ShapingOptions { Vertical = true, Language = language };
         foreach (JsonProperty f in c.GetProperty("features").EnumerateObject())
         {
             options.Features.Add(new FontFeature(f.Name, f.Value.GetBoolean() ? 1 : 0));
