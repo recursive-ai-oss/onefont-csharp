@@ -60,6 +60,13 @@ internal static class Program
         cjk.WithVariations(FontVariation.Weight(900)).GetOutline(ideograph).Write(s1);
         Check("cff2 outline", s0.Segments > 3 && s1.Segments > 3 && cjk.WithVariations(FontVariation.Weight(900)).GetAdvance(ideograph) >= cjk.GetAdvance(ideograph));
 
+        // Ink bounds and band intercepts, at a variable instance and on a CFF2 glyph.
+        GlyphBounds ink = vfBold.GetGlyphBounds(vA);
+        float[] cuts = vfBold.GetGlyphIntercepts(vA, 100, 200);
+        Span<float> cutSpan = stackalloc float[8];
+        Check("glyph bounds", !ink.IsEmpty && ink.MaxY > ink.MinY && cuts.Length >= 2 && cuts.Length % 2 == 0 && vfBold.GetGlyphIntercepts(vA, 100, 200, cutSpan) == cuts.Length);
+        Check("cff2 ink", !cjk.WithVariations(FontVariation.Weight(900)).GetGlyphBounds(ideograph).IsEmpty);
+
         // Fallback: the Devanagari letter comes from the second face.
         var chain = new FontFallbackChain([latin, deva]);
         IReadOnlyList<ShapedCluster> mixed = chain.ShapeRun("a\u0915");

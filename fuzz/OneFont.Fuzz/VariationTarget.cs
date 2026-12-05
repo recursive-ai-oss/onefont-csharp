@@ -77,6 +77,7 @@ internal static class VariationTarget
                 try
                 {
                     f.GetOutline(g).Write(new FiniteSink());
+                    ShapeTarget.CheckInk(f, g);
                 }
                 catch (FontFormatException)
                 {
