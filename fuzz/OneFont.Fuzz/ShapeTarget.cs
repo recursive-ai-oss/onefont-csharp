@@ -108,6 +108,7 @@ internal static class ShapeTarget
                 try
                 {
                     face.GetOutline(g.GlyphId).Write(new NullSink());
+                    CheckInk(face, g.GlyphId);
                 }
                 catch (FontFormatException)
                 {
@@ -461,5 +462,28 @@ internal static class ShapeTarget
         }
 
         return [.. bytes];
+    }
+
+    /// <summary>Bounds and band intercepts must come out finite, ordered and in agreement with each other for any glyph.</summary>
+    internal static void CheckInk(FontFace face, int glyphId)
+    {
+        GlyphBounds b = face.GetGlyphBounds(glyphId);
+        float em = Math.Max(face.UnitsPerEm, 1);
+        Span<float> ranges = stackalloc float[16];
+        int need = face.GetGlyphIntercepts(glyphId, -0.2f * em, -0.05f * em, ranges);
+        need += face.GetGlyphIntercepts(glyphId, 0.3f * em, 0.5f * em, ranges);
+        if (need < 0 || need % 2 != 0 || (b.IsEmpty && need != 0))
+        {
+            throw new InvalidOperationException("Inconsistent glyph intercepts.");
+        }
+
+        int n = Math.Min(face.GetGlyphIntercepts(glyphId, -em, 2 * em, ranges), ranges.Length) & ~1;
+        for (int i = 0; i < n; i++)
+        {
+            if (!float.IsFinite(ranges[i]) || (i > 0 && ranges[i] < ranges[i - 1]) || ranges[i] < b.MinX - 1 || ranges[i] > b.MaxX + 1)
+            {
+                throw new InvalidOperationException("Glyph intercepts are unordered or outside the glyph bounds.");
+            }
+        }
     }
 }

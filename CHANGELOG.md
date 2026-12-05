@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Added `FontFace.GetGlyphBounds`, which gives a glyph's tight ink bounds (`GlyphBounds`, in font units) at the face's variation instance, and `FontFace.GetGlyphIntercepts`, which gives the x-intervals where a glyph's ink lies inside a horizontal band (for `text-decoration-skip-ink`). Both work for TrueType (simple and composite), CFF and CFF2 glyphs and need no new outline once the glyph's outline is cached; the span form of `GetGlyphIntercepts` allocates nothing once warm. Documentation: `docs/glyphs.md`.
+
 ## [1.6.0] - 2026-12-03
 
 - Added font building: `FontBuilder` makes an OpenType font with CFF outlines from glyph outlines, advances, a caller-supplied code point to glyph map, ligature sequences (a run of code points to one glyph, through a GSUB lookup under `ccmp` and `rlig`, which browsers apply even when `font-variant-ligatures: none` or `letter-spacing` is set) and optional vertical metrics (`vhea`, `vmtx`, `VORG`). `GlyphOutlineBuilder` creates `GlyphOutline` values from path segments.

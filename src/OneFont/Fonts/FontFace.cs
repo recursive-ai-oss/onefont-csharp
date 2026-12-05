@@ -470,6 +470,24 @@ internal sealed class FontData
         return o;
     }
 
+    /// <summary>The cached outline, or the empty outline for an id out of range, a font without outlines (bitmap-only) or a damaged glyph.</summary>
+    public GlyphOutline GetOutlineOrEmpty(int glyph)
+    {
+        if (glyph < 0 || (_cff is null && _glyf is null))
+        {
+            return GlyphOutline.Empty;
+        }
+
+        try
+        {
+            return GetOutline(glyph);
+        }
+        catch (FontFormatException)
+        {
+            return GlyphOutline.Empty;
+        }
+    }
+
     /// <summary>The pair adjustment GPOS <c>kern</c> (or the legacy <c>kern</c> table) gives for two adjacent glyphs, in font units. Cached.</summary>
     public int GetKerning(int left, int right)
     {

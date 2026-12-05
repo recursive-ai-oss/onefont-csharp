@@ -305,6 +305,49 @@ public sealed class FontFace
     /// <exception cref="FontFormatException">The glyph data is malformed or exceeds the outline limits.</exception>
     public GlyphOutline GetOutline(int glyphId) => _data.GetOutline(glyphId);
 
+    /// <summary>
+    /// Gets a glyph's tight ink bounds at this face's variation instance: the exact extents of its curves (not of their control points),
+    /// in font units, y up. For TrueType (simple and composite), CFF and CFF2 glyphs; equal to <see cref="GlyphOutline.TightBox"/> of
+    /// <see cref="GetOutline"/> (within single-precision rounding). The glyph's outline is loaded through the same cache as
+    /// <see cref="GetOutline"/>, so a warmed-up call allocates nothing.
+    /// </summary>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <returns>The bounds; <see cref="GlyphBounds.IsEmpty"/> for a blank glyph, a glyph without an outline (including bitmap-only glyphs), a damaged glyph or an id out of range.</returns>
+    public GlyphBounds GetGlyphBounds(int glyphId) => GlyphInk.Bounds(_data.GetOutlineOrEmpty(glyphId));
+
+    /// <summary>
+    /// Finds where a glyph's ink lies inside a horizontal band, for example to interrupt an underline around descenders. Gives the sorted, merged
+    /// x-intervals <c>[x0, x1, x2, x3, ...]</c> (font units, left to right) of the filled ink (the font's nonzero-winding fill, counters excluded)
+    /// that has <paramref name="bottom"/> &lt; y &lt; <paramref name="top"/>; ink that only touches the band's edge is not counted, and zero-width
+    /// slivers are dropped. Curves are evaluated exactly (no flattening), so the intervals are within 0.01 font unit of the true ink for
+    /// coordinates up to 10,000 (the rest is single-precision rounding of the result). Works at this face's variation instance, for
+    /// TrueType, CFF and CFF2 glyphs; a warmed-up call allocates nothing (scratch comes from the shared array pool).
+    /// </summary>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="bottom">The band's lower edge in font units, y up.</param>
+    /// <param name="top">The band's upper edge in font units.</param>
+    /// <param name="xRanges">Receives as many whole pairs as fit.</param>
+    /// <returns>The number of floats the full result needs (twice the number of intervals), even when <paramref name="xRanges"/> is too short; 0 for no ink in the band, <paramref name="bottom"/> not below <paramref name="top"/>, NaN, a blank or damaged glyph or an id out of range.</returns>
+    public int GetGlyphIntercepts(int glyphId, float bottom, float top, Span<float> xRanges) => GlyphInk.Intercepts(_data.GetOutlineOrEmpty(glyphId), bottom, top, xRanges);
+
+    /// <summary>Allocating form of <see cref="GetGlyphIntercepts(int, float, float, Span{float})"/>.</summary>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="bottom">The band's lower edge in font units, y up.</param>
+    /// <param name="top">The band's upper edge in font units.</param>
+    /// <returns>The intervals <c>[x0, x1, x2, x3, ...]</c>; empty when there is no ink in the band.</returns>
+    public float[] GetGlyphIntercepts(int glyphId, float bottom, float top)
+    {
+        int needed = GetGlyphIntercepts(glyphId, bottom, top, Span<float>.Empty);
+        if (needed == 0)
+        {
+            return [];
+        }
+
+        float[] result = new float[needed];
+        GetGlyphIntercepts(glyphId, bottom, top, result);
+        return result;
+    }
+
     /// <summary>Gets the pair adjustment the font gives two adjacent glyphs (GPOS pair positioning for the Latin script, else the legacy <c>kern</c> table), in font units.</summary>
     /// <param name="leftGlyph">The left glyph id.</param>
     /// <param name="rightGlyph">The right glyph id.</param>
