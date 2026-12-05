@@ -44,7 +44,24 @@ internal static class PhraseBreaker
         }
     }
 
-    private static bool Decide(ReadOnlySpan<char> text, int at, sbyte[] weights, Span<int> w)
+    /// <summary>
+    /// Removes the allowed (not mandatory) line break opportunities that fall inside a Japanese run and are not phrase starts. Opportunities
+    /// elsewhere are left as they are.
+    /// </summary>
+    internal static void RestrictLineBreaks(ReadOnlySpan<char> text, Span<byte> opportunities)
+    {
+        sbyte[] weights = PhraseModel.Weights;
+        Span<int> window = stackalloc int[6];
+        for (int i = 1; i < text.Length; i++)
+        {
+            if (opportunities[i] == 1 && !Decide(text, i, weights, window, katakanaIsOneWord: true))
+            {
+                opportunities[i] = 0;
+            }
+        }
+    }
+
+    private static bool Decide(ReadOnlySpan<char> text, int at, sbyte[] weights, Span<int> w, bool katakanaIsOneWord = false)
     {
         // The window: three code points before the position, the one at it and two after; 0 where the text ends.
         int p = at;
@@ -71,6 +88,12 @@ internal static class PhraseBreaker
         int b = w[3];
         int ca = Classify(a);
         int cb = Classify(b);
+        if (katakanaIsOneWord && ca == Kata && cb == Kata)
+        {
+            // UAX #14 allows a break between katakana letters; UAX #29 WB13 keeps them in one word, so there is no phrase start.
+            return false;
+        }
+
         if (ca is Space or Edge || cb is Space or Edge || (ca == Kata && cb == Kata) || !(JapaneseContext(a, ca) || JapaneseContext(b, cb)))
         {
             return true;
@@ -150,7 +173,7 @@ internal static class PhraseBreaker
             return Edge;
         }
 
-        if (cp <= 0x20 || (cp >= 0x7F && cp <= 0xA0) || (cp >= 0x2000 && cp <= 0x200A) || cp is 0x1680 or 0x2028 or 0x2029 or 0x202F or 0x205F or 0x3000)
+        if (cp <= 0x20 || (cp >= 0x7F && cp <= 0xA0) || (cp >= 0x2000 && cp <= 0x200A) || cp is 0xAD or 0x1680 or (>= 0x200B and <= 0x200D) or 0x2028 or 0x2029 or 0x202F or 0x205F or 0x2060 or 0x3000 or 0xFEFF)
         {
             return Space;
         }

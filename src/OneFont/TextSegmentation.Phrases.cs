@@ -9,8 +9,9 @@ public static partial class TextSegmentation
     /// are a content word together with the particles and auxiliaries attached to it (bunsetsu-like units).
     /// <para>
     /// For a Japanese language tag (<c>ja</c>, <c>ja-JP</c>, <c>ja_JP</c>, any case) the boundaries inside Japanese runs (kana, ideographs, the
-    /// prolonged sound mark and East Asian punctuation) come from a trained model; everywhere else they are the UAX #29 word boundaries of
-    /// <see cref="GetWordBoundaries(ReadOnlySpan{char})"/>. For any other language, or none, the result is the word boundaries.
+    /// prolonged sound mark and East Asian punctuation) come from a trained model; everywhere else they are UAX #29 word boundaries.
+    /// For any other language, or none, the result is that of <see cref="GetWordBoundaries(ReadOnlySpan{char}, string?)"/> (UAX #29, with dictionary
+    /// words in Thai, Lao, Khmer and Burmese runs).
     /// The method is deterministic and its time is linear in the text. How the model is built and how well it agrees with a browser's phrase
     /// segmentation is in <c>docs/segmentation.md</c>.
     /// </para>
@@ -60,7 +61,7 @@ public static partial class TextSegmentation
         }
         else
         {
-            FillWordStarts(text, starts);
+            FillWordStarts(text, language, starts);
         }
     }
 

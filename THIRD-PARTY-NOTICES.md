@@ -52,6 +52,77 @@ data files are used under the Unicode License v3:
     dealings in these Data Files or Software without prior written
     authorization of the copyright holder.
 
+## Dictionary word lists (Thai, Lao, Khmer, Burmese)
+
+`src/OneFont/Unicode/Dictionaries/{thai,lao,khmer,burmese}.bin` hold the word lists of the ICU project's break iterator dictionaries
+(`icu4c/source/data/brkitr/dictionaries/{thaidict,laodict,khmerdict,burmesedict}.txt`, ICU release 78.1, commit
+`049e0d6a420629ac7db77256987d083a563287b5`), cut to the words of each script's block, sorted, front coded and deflated by
+`tools/gen_dictionary_tables.py`, which fetches the four files and checks their SHA-256 before it reads them. Each file's header says
+"License & terms of use: http://www.unicode.org/copyright.html", the Unicode License v3 quoted above, whose operative grant is
+"Permission is hereby granted, free of charge, to any person obtaining a copy of data files ... to deal in the Data Files or Software
+without restriction", on condition that the copyright and permission notice appear with the copies. Their copyright lines:
+
+| List | SHA-256 of the source file | Copyright and further terms |
+|---|---|---|
+| `thaidict.txt` | `3166abde40c0f44ab91c28f5ce96d7d1472cb7882e1c0bda0a72f8f69dba4274` | Copyright (C) 2016 and later: Unicode, Inc. and others; Copyright (c) 2006-2015 International Business Machines Corporation, Apple Inc., and others. Unicode License v3. |
+| `laodict.txt` | `3c876934a3fa81031d2333525eafaca6a7c9f842e3b98f18c38880420afb5d36` | Copyright (C) 2016 and later: Unicode, Inc. and others; Copyright (c) 2015 International Business Machines Corporation and others. Unicode License v3. Derived from the Lao word list of Brian Eugene Wilson and Robert Martin Campbell (https://github.com/rober42539/lao-dictionary), under the BSD licence below. |
+| `khmerdict.txt` | `87bee2d17cd5148aa36957eb05409eefc124de8ad519b81b789298ef3e60b5d9` | Copyright (C) 2016 and later: Unicode, Inc. and others; Copyright (c) 2011-2015 International Business Machines Corporation and others. Unicode License v3. |
+| `burmesedict.txt` | `61d8abc3d9102b2f9bf0c9f44db0d7ab89b18172d8cd26832e4c83174bd8673b` | Copyright (C) 2016 and later: Unicode, Inc. and others; Copyright (c) 2015 International Business Machines Corporation and others. Unicode License v3. Derived from the Burmese word list of LeRoy Benjamin Sharon (Myanmar Karen Word Lists, https://github.com/kanyawtech/myanmar-karen-word-lists), under the BSD licence below. |
+
+The Lao list's own licence, as the file carries it:
+
+    Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell.
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without modification,
+    are permitted provided that the following conditions are met:
+
+        Redistributions of source code must retain the above copyright notice, this
+        list of conditions and the following disclaimer. Redistributions in binary
+        form must reproduce the above copyright notice, this list of conditions and
+        the following disclaimer in the documentation and/or other materials
+        provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+    ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+    LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+    ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The Burmese list's own licence, as the file carries it:
+
+    Copyright (c) 2013, LeRoy Benjamin Sharon
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without modification,
+    are permitted provided that the following conditions are met:
+
+      Redistributions of source code must retain the above copyright notice, this
+      list of conditions and the following disclaimer.
+
+      Redistributions in binary form must reproduce the above copyright notice, this
+      list of conditions and the following disclaimer in the documentation and/or
+      other materials provided with the distribution.
+
+      Neither the name Myanmar Karen Word Lists, nor the names of its
+      contributors may be used to endorse or promote products derived from
+      this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+    ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+    LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+    ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## Japanese phrase model (trained on UD Japanese-GSD)
 
 `src/OneFont/Unicode/PhraseData.g.cs` holds the weights of the model behind `TextSegmentation.GetPhraseBoundaries`. They were trained by `tools/phrases/train.py`

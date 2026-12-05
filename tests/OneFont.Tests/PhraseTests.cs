@@ -235,5 +235,140 @@ public class PhraseTests
         Assert.Equal(0, allocated);
     }
 
+    private static int[] AllowedAt(string text, LineBreakOptions? options)
+    {
+        byte[] o = new byte[text.Length + 1];
+        TextSegmentation.FillLineBreakOpportunities(text, o, options);
+        return [.. Enumerable.Range(0, o.Length).Where(i => o[i] == 1)];
+    }
+
+    private static readonly LineBreakOptions JaPhrases = new() { Phrases = true, Language = "ja" };
+
+    [Fact]
+    public void LineBreaksKeepOnlyPhraseStartsInJapaneseRuns()
+    {
+        // CSS Text 4 word-break: auto-phrase: a line may end between phrases only.
+        Assert.Equal([3, 10], AllowedAt("東京へ行きましょう。", JaPhrases));
+        Assert.True(AllowedAt("東京へ行きましょう。", null).Length > 3);
+        string text = "今日は天気がいいですね。";
+        Assert.Equal([3, 6, 12], AllowedAt(text, JaPhrases));
+        var asArray = TextSegmentation.GetLineBreakOpportunities(text, JaPhrases);
+        Assert.Equal(LineBreakOpportunity.Allowed, asArray[3]);
+        Assert.Equal(LineBreakOpportunity.None, asArray[1]);
+        Assert.Throws<ArgumentException>(() => TextSegmentation.FillLineBreakOpportunities(text, new byte[3], JaPhrases));
+    }
+
+    [Fact]
+    public void ExplicitBreakControlsAndGluesSurviveAutoPhrase()
+    {
+        // Non-breaking space, word joiner and ZWJ keep the characters together; a zero width space or a hard break stays a break.
+        foreach (string glued in new[] { "東京\u00A0へ\u00A0行きましょう。", "東京\u2060へ\u2060行きましょう。", "東京\u200Dへ\u200D行きましょう。" })
+        {
+            Assert.Equal([glued.Length], AllowedAt(glued, JaPhrases));
+        }
+
+        string soft = "ま\u200Bし\u200Bょ\u200Bう\u200B。";
+        Assert.Equal(AllowedAt(soft, null), AllowedAt(soft, JaPhrases));
+        string hard = "今日は\n天気が\r\nいい";
+        byte[] plain = new byte[hard.Length + 1];
+        byte[] phrased = new byte[hard.Length + 1];
+        TextSegmentation.FillLineBreakOpportunities(hard, plain);
+        TextSegmentation.FillLineBreakOpportunities(hard, phrased, JaPhrases);
+        for (int i = 0; i < plain.Length; i++)
+        {
+            if (plain[i] == 2)
+            {
+                Assert.Equal(2, phrased[i]);
+            }
+        }
+    }
+
+    [Fact]
+    public void PhrasesChangeNothingWithoutAJapaneseLanguageOrJapaneseText()
+    {
+        string[] texts = [.. File.ReadAllLines(DataPath("samples.txt")), "Hello, world foo-bar 3.14 can't", "กรุงเทพคือสวยงาม text", "한국어 텍스트 입니다"];
+        foreach (string text in texts)
+        {
+            foreach (string? lang in new string?[] { null, "en", "zh", "th" })
+            {
+                Assert.Equal(AllowedAt(text, null), AllowedAt(text, new LineBreakOptions { Phrases = true, Language = lang }));
+            }
+
+            Assert.Equal(AllowedAt(text, null), AllowedAt(text, new LineBreakOptions { Language = "ja" }));
+        }
+
+        foreach (string text in new[] { "Hello, world foo-bar 3.14 can't", "กรุงเทพคือสวยงาม text", "한국어 텍스트 입니다" })
+        {
+            Assert.Equal(AllowedAt(text, null), AllowedAt(text, JaPhrases));
+        }
+    }
+
+    [Fact]
+    public void PhraseLineBreaksAreTheUax14OnesThatAreNotRemovedInsideJapanese()
+    {
+        foreach (string text in File.ReadAllLines(DataPath("samples.txt")))
+        {
+            var plain = new HashSet<int>(AllowedAt(text, null));
+            int[] kept = AllowedAt(text, JaPhrases);
+            Assert.All(kept, i => Assert.Contains(i, plain));
+            var starts = new HashSet<int>(TextSegmentation.GetPhraseBoundaries(text, "ja"));
+            foreach (int i in plain.Where(i => i < text.Length))
+            {
+                Assert.Equal(starts.Contains(i), kept.Contains(i));
+            }
+        }
+    }
+
+    [Fact]
+    public void DictionaryAndPhrasesCombine()
+    {
+        string text = "東京へ行きましょう。 กรุงเทพคือสวยงาม";
+        var both = new LineBreakOptions { Phrases = true, Dictionary = true, Language = "ja" };
+        int thai = text.IndexOf('ก');
+        int[] allowed = AllowedAt(text, both);
+        Assert.Contains(3, allowed);
+        Assert.DoesNotContain(5, allowed);
+        Assert.Contains(thai, allowed);
+        Assert.Contains(thai + 7, allowed);
+        Assert.Contains(thai + 10, allowed);
+        Assert.Equal(AllowedAt(text, new LineBreakOptions { Dictionary = true }).Where(i => i >= thai), allowed.Where(i => i >= thai));
+    }
+
+    [Fact]
+    public void OtherLanguagesGetDictionaryWordsFromThePhraseApi()
+    {
+        // Thai has no phrase model: the result is the dictionary words (CSS Text 4: auto-phrase falls back to the language's word breaking).
+        Assert.Equal([0, 7, 10, 16], TextSegmentation.GetPhraseBoundaries("กรุงเทพคือสวยงาม", "th"));
+        Assert.Equal(TextSegmentation.GetWordBoundaries("กรุงเทพคือสวยงาม", "th"), TextSegmentation.GetPhraseBoundaries("กรุงเทพคือสวยงาม", "th"));
+    }
+
+    [Fact]
+    public void FillingLineBreaksWithPhrasesAllocatesNothing()
+    {
+        string text = string.Concat(File.ReadAllLines(DataPath("samples.txt")));
+        byte[] buffer = new byte[text.Length + 1];
+        foreach (LineBreakOptions options in new[] { JaPhrases, new LineBreakOptions { Phrases = true, Dictionary = true, Language = "ja-JP" } })
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                TextSegmentation.FillLineBreakOpportunities(text, buffer, options);
+            }
+
+            long allocated = long.MaxValue;
+            for (int attempt = 0; attempt < 3 && allocated != 0; attempt++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 20; i++)
+                {
+                    TextSegmentation.FillLineBreakOpportunities(text, buffer, options);
+                }
+
+                allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+
+            Assert.Equal(0, allocated);
+        }
+    }
+
     private static string DataPath(string file) => Path.Combine(AppContext.BaseDirectory, "testdata", "phrases", file);
 }

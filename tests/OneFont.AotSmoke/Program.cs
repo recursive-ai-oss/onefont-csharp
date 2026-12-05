@@ -42,6 +42,10 @@ internal static class Program
         Check("word boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetWordBoundaries("can't go")).SequenceEqual([0, 5, 6, 8]));
         Check("phrase boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetPhraseBoundaries("今日は天気がいいですね。", "ja")).SequenceEqual([0, 3, 6, 12]));
         Check("sentence boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetSentenceBoundaries("Hi. Yo!")).SequenceEqual([0, 4, 7]));
+        const string thaiText = "\u0E09\u0E31\u0E19\u0E0A\u0E2D\u0E1A\u0E01\u0E34\u0E19";
+        LineBreakOpportunity[] thaiBreaks = TextSegmentation.GetLineBreakOpportunities(thaiText, new LineBreakOptions { Dictionary = true });
+        Check("dictionary line breaks", thaiBreaks[3] == LineBreakOpportunity.Allowed && thaiBreaks[6] == LineBreakOpportunity.Allowed && TextSegmentation.GetLineBreakOpportunities(thaiText)[3] == LineBreakOpportunity.None);
+        Check("dictionary word boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetWordBoundaries(thaiText, "th")).SequenceEqual([0, 3, 6, 9]));
 
         // Variable fonts: a TrueType and a CFF2 instance differ from their default, in outlines and advances.
         FontFace vf = FontFace.Load(File.ReadAllBytes(Path.Combine(dir, "NotoSans-Variable-Subset.ttf")));
@@ -60,6 +64,13 @@ internal static class Program
         cjk.GetOutline(ideograph).Write(s0);
         cjk.WithVariations(FontVariation.Weight(900)).GetOutline(ideograph).Write(s1);
         Check("cff2 outline", s0.Segments > 3 && s1.Segments > 3 && cjk.WithVariations(FontVariation.Weight(900)).GetAdvance(ideograph) >= cjk.GetAdvance(ideograph));
+
+        // Ink bounds and band intercepts, at a variable instance and on a CFF2 glyph.
+        GlyphBounds ink = vfBold.GetGlyphBounds(vA);
+        float[] cuts = vfBold.GetGlyphIntercepts(vA, 100, 200);
+        Span<float> cutSpan = stackalloc float[8];
+        Check("glyph bounds", !ink.IsEmpty && ink.MaxY > ink.MinY && cuts.Length >= 2 && cuts.Length % 2 == 0 && vfBold.GetGlyphIntercepts(vA, 100, 200, cutSpan) == cuts.Length);
+        Check("cff2 ink", !cjk.WithVariations(FontVariation.Weight(900)).GetGlyphBounds(ideograph).IsEmpty);
 
         // Fallback: the Devanagari letter comes from the second face.
         var chain = new FontFallbackChain([latin, deva]);
