@@ -187,6 +187,10 @@ internal static class Tag
     public static readonly uint Hebr = Be.Tag("hebr");
     public static readonly uint Syrc = Be.Tag("syrc");
     public static readonly uint Nko = Be.Tag("nko ");
+    public static readonly uint Dist = Be.Tag("dist");
+    public static readonly uint Vert = Be.Tag("vert");
+    public static readonly uint Vrt2 = Be.Tag("vrt2");
+    public static readonly uint Vkrn = Be.Tag("vkrn");
 }
 
 /// <summary>Horizontal left-to-right text in the simple scripts: ccmp and locl first, then the other default substitutions, then positioning.</summary>
@@ -225,7 +229,7 @@ internal sealed class ShapePlan
     /// <summary>Whether the font has rtlm lookups for this script, in which case mirrored characters are left to them.</summary>
     public bool HasRtlm { get; private init; }
 
-    public static ShapePlan Build(OtFace face, ScriptShaper shaper, uint script, uint language, FeatureSet features, bool rtl = false)
+    public static ShapePlan Build(OtFace face, ScriptShaper shaper, uint script, uint language, FeatureSet features, bool rtl = false, bool vertical = false)
     {
         uint[] scripts = shaper.ScriptTags(script);
         uint[][] stages = shaper.GsubStages;
@@ -239,7 +243,7 @@ internal sealed class ShapePlan
                 perStage[i] = [];
             }
 
-            Collect(gs, scripts, language, shaper, features, rtl, stages, perStage, out _, out rtlm);
+            Collect(gs, scripts, language, shaper, features, rtl, vertical, stages, perStage, out _, out rtlm);
             gsub = [.. perStage.Select(Flatten)];
         }
 
@@ -248,7 +252,7 @@ internal sealed class ShapePlan
         if (face.Gpos is { } gp)
         {
             var one = new SortedDictionary<int, (int, uint)>[1] { [] };
-            Collect(gp, scripts, language, shaper, features, rtl, [], one, out kern, out _);
+            Collect(gp, scripts, language, shaper, features, rtl, vertical, [], one, out kern, out _);
             gpos = Flatten(one[0]);
         }
 
@@ -257,10 +261,34 @@ internal sealed class ShapePlan
 
     private const uint TagRvrn = 0x7276726E;
 
+    // Which features a vertical run has on unless the user says otherwise. The vertical forms (vert) are on; vrt2 (which may pre-rotate
+    // glyphs a caller rotates itself) and vkrn are left to the caller, as in the black-box reference; the features that exist for horizontal text are off: horizontal kerning and cursive attachment never apply down a column,
+    // and in the simple scripts neither do the ligature and contextual features of horizontal text (liga, clig, calt, rclt, dist). The
+    // complex-script shapers keep the rest of their own lists, whose joining and reordering features do not depend on the direction.
+    private static int VerticalDefault(ScriptShaper shaper, uint tag, bool rtl)
+    {
+        if (tag == Tag.Vert)
+        {
+            return 1;
+        }
+
+        if (tag == Tag.Kern || tag == Tag.Curs || tag == Tag.Dist)
+        {
+            return 0;
+        }
+
+        if (shaper is GenericShaper && (tag == Tag.Liga || tag == Tag.Clig || tag == Tag.Calt || tag == Tag.Rclt))
+        {
+            return 0;
+        }
+
+        return shaper.DefaultOn(tag, rtl) ? 1 : 0;
+    }
+
     private static PlannedLookup[] Flatten(SortedDictionary<int, (int Value, uint Mask)> d) => [.. d.Select(kv => new PlannedLookup(kv.Key, kv.Value.Value, kv.Value.Mask))];
 
     // Walks the feature list of the selected language system and files each enabled feature's lookups under its stage.
-    private static void Collect(LayoutTable table, uint[] scripts, uint language, ScriptShaper shaper, FeatureSet user, bool rtl, uint[][] stages, SortedDictionary<int, (int Value, uint Mask)>[] into, out bool kern, out bool rtlm)
+    private static void Collect(LayoutTable table, uint[] scripts, uint language, ScriptShaper shaper, FeatureSet user, bool rtl, bool vertical, uint[][] stages, SortedDictionary<int, (int Value, uint Mask)>[] into, out bool kern, out bool rtlm)
     {
         kern = false;
         rtlm = false;
@@ -291,7 +319,7 @@ internal sealed class ShapePlan
                 }
                 else
                 {
-                    value = shaper.DefaultOn(tag, rtl) ? 1 : 0;
+                    value = vertical ? VerticalDefault(shaper, tag, rtl) : (shaper.DefaultOn(tag, rtl) ? 1 : 0);
                 }
 
                 if (value <= 0)
@@ -336,7 +364,7 @@ internal sealed class OtFace
 {
     private const int MaxPlans = 128;
 
-    private readonly ConcurrentDictionary<(uint, uint, FeatureSet, ScriptShaper, bool), ShapePlan> _plans = new();
+    private readonly ConcurrentDictionary<(uint, uint, FeatureSet, ScriptShaper, bool, bool), ShapePlan> _plans = new();
 
     public OtFace(Dictionary<uint, ReadOnlyMemory<byte>> tables, int numGlyphs, float[]? coordinates = null)
     {
@@ -366,15 +394,15 @@ internal sealed class OtFace
 
     public LayoutTable? Gpos { get; }
 
-    public ShapePlan GetPlan(ScriptShaper shaper, uint script, uint language, FeatureSet features, bool rtl = false)
+    public ShapePlan GetPlan(ScriptShaper shaper, uint script, uint language, FeatureSet features, bool rtl = false, bool vertical = false)
     {
-        var key = (script, language, features, shaper, rtl);
+        var key = (script, language, features, shaper, rtl, vertical);
         if (_plans.TryGetValue(key, out ShapePlan? plan))
         {
             return plan;
         }
 
-        plan = ShapePlan.Build(this, shaper, script, language, features, rtl);
+        plan = ShapePlan.Build(this, shaper, script, language, features, rtl, vertical);
         if (_plans.Count >= MaxPlans)
         {
             _plans.Clear();

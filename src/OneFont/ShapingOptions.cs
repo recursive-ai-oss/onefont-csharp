@@ -21,6 +21,20 @@ public sealed class ShapingOptions
     /// </summary>
     public uint Script { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether the run is shaped for a vertical column, characters stacked top to bottom. The default is <see langword="false"/>.
+    /// A vertical run turns on the font's vertical forms (GSUB <c>vert</c>; <c>vrt2</c> and the vertical kerning <c>vkrn</c> are left to <see cref="Features"/>) and turns off
+    /// the features that are for horizontal text (<c>kern</c>, <c>curs</c>, <c>dist</c>, and in the simple scripts <c>liga</c>, <c>clig</c>,
+    /// <c>calt</c> and <c>rclt</c>); <see cref="Features"/> still win. Every glyph then has <see cref="ShapedGlyph.XAdvance"/> 0 and a negative
+    /// <see cref="ShapedGlyph.YAdvance"/> (minus its advance height from <see cref="FontFace.GetVerticalAdvance"/> plus positioning adjustments), and
+    /// its offsets are those of its own origin from the pen at the top of its cell: minus the vertical origin (<see cref="FontFace.GetVerticalOriginX"/>,
+    /// <see cref="FontFace.GetVerticalOriginY"/>) plus positioning adjustments, so a caller draws each glyph at the pen plus its offsets and then
+    /// moves the pen by <see cref="ShapedGlyph.YAdvance"/>. Orienting the glyphs (which characters stand upright, see
+    /// <see cref="UnicodeProperties.GetVerticalOrientation(int)"/>, and which are rotated) is the caller's: shape the upright pieces vertically
+    /// and the sideways ones as horizontal runs. The details are in the documentation page on vertical text.
+    /// </summary>
+    public bool Vertical { get; set; }
+
     /// <summary>Gets or sets whether pair kerning is applied. The default is <see cref="KerningMode.Normal"/>.</summary>
     public KerningMode Kerning { get; set; }
 

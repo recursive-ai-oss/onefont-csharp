@@ -5,7 +5,27 @@ namespace OneFont;
 /// <param name="XAdvance">The horizontal advance, including pair kerning and other GPOS adjustments.</param>
 /// <param name="XOffset">How far the glyph is drawn right of the pen position (marks, cursive attachment).</param>
 /// <param name="YOffset">How far the glyph is drawn above the baseline.</param>
-public readonly record struct ShapedGlyph(int GlyphId, int XAdvance, int XOffset, int YOffset);
+public readonly record struct ShapedGlyph(int GlyphId, int XAdvance, int XOffset, int YOffset)
+{
+    /// <summary>Creates a glyph with a vertical advance.</summary>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="xAdvance">The horizontal advance.</param>
+    /// <param name="xOffset">The x offset.</param>
+    /// <param name="yOffset">The y offset.</param>
+    /// <param name="yAdvance">The vertical advance; see <see cref="YAdvance"/>.</param>
+    public ShapedGlyph(int glyphId, int xAdvance, int xOffset, int yOffset, int yAdvance)
+        : this(glyphId, xAdvance, xOffset, yOffset)
+    {
+        YAdvance = yAdvance;
+    }
+
+    /// <summary>
+    /// Gets how far the pen moves along y after the glyph, in font units, y up: 0 in a horizontal run, and in a vertical run (see
+    /// <see cref="ShapingOptions.Vertical"/>) minus the glyph's advance height, so it is negative when the pen moves down the column. It includes
+    /// <c>vkrn</c> and other positioning adjustments. In a vertical run <see cref="XAdvance"/> is 0.
+    /// </summary>
+    public int YAdvance { get; init; }
+}
 
 /// <summary>
 /// One shaped cluster of a run: the glyphs that stand for one or more characters and cannot be positioned apart (a letter with its
@@ -19,8 +39,9 @@ public sealed class ShapedCluster
     private readonly int _first;
     private readonly int _count;
 
-    internal ShapedCluster(int start, int length, int faceIndex, int advance, bool missing, ShapedGlyph[] glyphs, int first, int count)
+    internal ShapedCluster(int start, int length, int faceIndex, int advance, int yAdvance, bool missing, ShapedGlyph[] glyphs, int first, int count)
     {
+        YAdvance = yAdvance;
         Start = start;
         Length = length;
         FaceIndex = faceIndex;
@@ -42,9 +63,16 @@ public sealed class ShapedCluster
 
     /// <summary>
     /// Gets the horizontal distance from the cluster's pen position to the next one, in font units: the sum of the glyphs' advances. It
-    /// includes pair kerning with the cluster that follows in logical order.
+    /// includes pair kerning with the cluster that follows in logical order. 0 in a vertical run (see <see cref="YAdvance"/>).
     /// </summary>
     public int Advance { get; }
+
+    /// <summary>
+    /// Gets the vertical distance from the cluster's pen position to the next one, in font units, y up: the sum of the glyphs'
+    /// <see cref="ShapedGlyph.YAdvance"/>. 0 for a horizontal run; in a vertical run it is negative (the pen moves down the column), and
+    /// <see cref="Advance"/> is 0.
+    /// </summary>
+    public int YAdvance { get; }
 
     /// <summary>Gets whether any glyph of the cluster is the face's missing-glyph box because the face lacks the character.</summary>
     public bool HasMissingGlyph { get; }

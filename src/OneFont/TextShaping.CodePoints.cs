@@ -15,7 +15,25 @@ namespace OneFont;
 /// <param name="XAdvance">The horizontal advance, including pair kerning and other GPOS adjustments.</param>
 /// <param name="XOffset">How far the glyph is drawn right of the pen position. In a right-to-left run offsets are meant for display order, which the caller gets by reversing the glyphs.</param>
 /// <param name="YOffset">How far the glyph is drawn above the baseline.</param>
-public readonly record struct CodePointGlyph(int GlyphId, int Cluster, int CodePoint, int XAdvance, int XOffset, int YOffset);
+public readonly record struct CodePointGlyph(int GlyphId, int Cluster, int CodePoint, int XAdvance, int XOffset, int YOffset)
+{
+    /// <summary>Creates a glyph with a vertical advance.</summary>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="cluster">The cluster value.</param>
+    /// <param name="codePoint">The code point.</param>
+    /// <param name="xAdvance">The horizontal advance.</param>
+    /// <param name="xOffset">The x offset.</param>
+    /// <param name="yOffset">The y offset.</param>
+    /// <param name="yAdvance">The vertical advance; see <see cref="YAdvance"/>.</param>
+    public CodePointGlyph(int glyphId, int cluster, int codePoint, int xAdvance, int xOffset, int yOffset, int yAdvance)
+        : this(glyphId, cluster, codePoint, xAdvance, xOffset, yOffset)
+    {
+        YAdvance = yAdvance;
+    }
+
+    /// <summary>Gets how far the pen moves along y after the glyph, in font units, y up: 0 in a horizontal run, minus the glyph's advance height (negative, down the column) in a vertical run (<see cref="ShapingOptions.Vertical"/>), where <see cref="XAdvance"/> is 0.</summary>
+    public int YAdvance { get; init; }
+}
 
 /// <summary>
 /// The glyphs of a run shaped with <see cref="TextShaping.ShapeCodePoints(FontFace, ReadOnlySpan{int}, ReadOnlySpan{int}, CodePointRun, bool, ShapingOptions?, ref uint)"/>,
@@ -146,13 +164,13 @@ public static partial class TextShaping
             uint state = script;
             try
             {
-                TextShaper.Shape(face.Data, cps, clusters, Languages.ToTag(options?.Language), FeaturesOf(options), run, rightToLeft, ref state, options?.Script ?? 0);
+                TextShaper.Shape(face.Data, cps, clusters, Languages.ToTag(options?.Language), FeaturesOf(options), run, rightToLeft, ref state, options?.Script ?? 0, options?.Vertical ?? false);
                 if (list is not null)
                 {
                     list.EnsureCapacity(list.Count + run.Count);
                     foreach (ShapedRunGlyph g in run)
                     {
-                        list.Add(new CodePointGlyph(g.GlyphId, g.Cluster, g.CodePoint, g.XAdvance, g.XOffset, g.YOffset));
+                        list.Add(new CodePointGlyph(g.GlyphId, g.Cluster, g.CodePoint, g.XAdvance, g.XOffset, g.YOffset, g.YAdvance));
                     }
                 }
                 else
@@ -161,7 +179,7 @@ public static partial class TextShaping
                     for (int i = 0; i < run.Count; i++)
                     {
                         ShapedRunGlyph g = run[i];
-                        dest[i] = new CodePointGlyph(g.GlyphId, g.Cluster, g.CodePoint, g.XAdvance, g.XOffset, g.YOffset);
+                        dest[i] = new CodePointGlyph(g.GlyphId, g.Cluster, g.CodePoint, g.XAdvance, g.XOffset, g.YOffset, g.YAdvance);
                     }
 
                     result.Count = run.Count;
@@ -246,6 +264,11 @@ public static class UnicodeProperties
     /// <param name="codePoint">The code point.</param>
     /// <returns>The joining type; <see cref="JoiningKind.None"/> for anything outside the Arabic-style scripts and for invalid values.</returns>
     public static JoiningKind GetJoiningKind(int codePoint) => (uint)codePoint > 0x10FFFF ? JoiningKind.None : (JoiningKind)UnicodeBidi.GetJoiningType(codePoint);
+
+    /// <summary>Gets the Vertical_Orientation of a code point (Unicode Standard Annex #50, <c>VerticalOrientation.txt</c> of the Unicode version the library's tables come from).</summary>
+    /// <param name="codePoint">The code point.</param>
+    /// <returns>The orientation; <see cref="VerticalOrientation.Rotated"/> for a value the data does not list (also for a value outside 0 to 0x10FFFF).</returns>
+    public static VerticalOrientation GetVerticalOrientation(int codePoint) => VerticalOrientationProps.Of(codePoint);
 
     /// <summary>
     /// Gets whether a code point belongs to a script shaped in syllables with reordering (the Indic scripts, Khmer, Myanmar, Tibetan,

@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Added vertical metrics: `FontFace.HasVerticalMetrics`, `GetVerticalAdvance`, `GetVerticalOriginX` and `GetVerticalOriginY` read `vhea`/`vmtx`, `VORG` and, at a variable font's instance, `VVAR` deltas (advance heights, top side bearings, vertical origins). A font without vertical metrics gets the browsers' fallback: the line's ascent plus descent as the advance, the origin at the ascent and centered horizontally.
+- Added vertical shaping: `ShapingOptions.Vertical` turns on GSUB `vert` (`vrt2` and GPOS `vkrn` stay off unless asked for with `Features`, as in HarfBuzz), turns off the horizontal-text features (`kern`, `curs`, `dist` and, in the simple scripts, `liga`, `clig`, `calt`, `rclt`), and gives every glyph a zero `XAdvance`, a negative `YAdvance` (new on `ShapedGlyph`, `CodePointGlyph`, `ShapedCluster` and `ShapedClusterRange`; 0 in horizontal runs) and offsets measured from the vertical origin, through `ShapeRun`, the reusable `ShapedRun`, `ShapeCodePoints` and `FontFallbackChain`. A warmed-up vertical run allocates nothing. `ShapedGlyph` and `CodePointGlyph` gain a constructor with the vertical advance. Documentation: `docs/vertical.md`, including the measured differences from HarfBuzz.
+- Added `UnicodeProperties.GetVerticalOrientation` and the `VerticalOrientation` enum: the UAX #50 Vertical_Orientation property (U, R, Tu, Tr) from the Unicode 17.0.0 data, to split a mixed run into upright and sideways pieces.
+- `WithVariations` now applies `VVAR` to the vertical metrics.
+- Language tags `ja` and `ko` now select the font's `JAN ` and `KOR ` language systems (OpenType language system tag registry), which changes horizontal `locl` substitutions for those languages in fonts that have them.
+
 ## [1.7.0] - 2026-12-05
 
 - Added `FontFace.GetGlyphBounds`, which gives a glyph's tight ink bounds (`GlyphBounds`, in font units) at the face's variation instance, and `FontFace.GetGlyphIntercepts`, which gives the x-intervals where a glyph's ink lies inside a horizontal band (for `text-decoration-skip-ink`). Both work for TrueType (simple and composite), CFF and CFF2 glyphs and need no new outline once the glyph's outline is cached; the span form of `GetGlyphIntercepts` allocates nothing once warm. Documentation: `docs/glyphs.md`.

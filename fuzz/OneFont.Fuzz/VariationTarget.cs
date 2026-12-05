@@ -74,6 +74,9 @@ internal static class VariationTarget
             {
                 f.GetAdvance(g);
                 f.GetLeftSideBearing(g);
+                f.GetVerticalAdvance(g);
+                f.GetVerticalOriginX(g);
+                f.GetVerticalOriginY(g);
                 try
                 {
                     f.GetOutline(g).Write(new FiniteSink());
@@ -88,6 +91,7 @@ internal static class VariationTarget
             try
             {
                 TextShaping.ShapeRun("AVAWay Toy fi 0123 \u00c0\u00c9", f);
+                TextShaping.ShapeRun("AV \u65e5\u672c\u8a9e\u3042\u3002", f, false, new ShapingOptions { Vertical = true });
             }
             catch (FontFormatException)
             {

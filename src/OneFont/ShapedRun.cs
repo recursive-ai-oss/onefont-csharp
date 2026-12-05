@@ -6,8 +6,9 @@ namespace OneFont;
 /// </summary>
 public readonly struct ShapedClusterRange
 {
-    internal ShapedClusterRange(int start, int length, int faceIndex, int advance, bool missing, int firstGlyph, int glyphCount)
+    internal ShapedClusterRange(int start, int length, int faceIndex, int advance, int yAdvance, bool missing, int firstGlyph, int glyphCount)
     {
+        YAdvance = yAdvance;
         Start = start;
         Length = length;
         FaceIndex = faceIndex;
@@ -29,6 +30,9 @@ public readonly struct ShapedClusterRange
     /// <summary>Gets the horizontal distance from the cluster's pen position to the next one, in font units, including pair kerning with the cluster that follows in logical order.</summary>
     public int Advance { get; }
 
+    /// <summary>Gets the vertical distance from the cluster's pen position to the next one, in font units, y up: 0 for a horizontal run, negative (down the column) for a vertical one, where <see cref="Advance"/> is 0. See <see cref="ShapedCluster.YAdvance"/>.</summary>
+    public int YAdvance { get; }
+
     /// <summary>Gets whether any glyph of the cluster is the face's missing-glyph box because the face lacks the character.</summary>
     public bool HasMissingGlyph { get; }
 
@@ -39,7 +43,7 @@ public readonly struct ShapedClusterRange
     public int GlyphCount { get; }
 
     internal ShapedClusterRange WithSpan(int start, int length, int firstGlyph) =>
-        new(start, length, FaceIndex, Advance, HasMissingGlyph, firstGlyph, GlyphCount);
+        new(start, length, FaceIndex, Advance, YAdvance, HasMissingGlyph, firstGlyph, GlyphCount);
 }
 
 /// <summary>

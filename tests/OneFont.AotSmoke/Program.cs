@@ -72,6 +72,13 @@ internal static class Program
         Check("glyph bounds", !ink.IsEmpty && ink.MaxY > ink.MinY && cuts.Length >= 2 && cuts.Length % 2 == 0 && vfBold.GetGlyphIntercepts(vA, 100, 200, cutSpan) == cuts.Length);
         Check("cff2 ink", !cjk.WithVariations(FontVariation.Weight(900)).GetGlyphBounds(ideograph).IsEmpty);
 
+        // Vertical text: the CFF2 font has vmtx, VORG and VVAR; a vertical run stacks at the advance height with the origin offsets.
+        var vertical = new ShapingOptions { Vertical = true };
+        IReadOnlyList<ShapedCluster> column = TextShaping.ShapeRun("\u65E5\u672C", cjk, false, vertical);
+        Check("vertical metrics", cjk.HasVerticalMetrics && cjk.GetVerticalAdvance(ideograph) == 1000 && cjk.GetVerticalOriginY(ideograph) > 0);
+        Check("vertical run", column.Count == 2 && column[0].Advance == 0 && column[0].YAdvance == -cjk.GetVerticalAdvance(ideograph) && column[0].Glyphs[0].YOffset == -cjk.GetVerticalOriginY(ideograph));
+        Check("vertical orientation", UnicodeProperties.GetVerticalOrientation(0x65E5) == VerticalOrientation.Upright && UnicodeProperties.GetVerticalOrientation('A') == VerticalOrientation.Rotated);
+
         // Fallback: the Devanagari letter comes from the second face.
         var chain = new FontFallbackChain([latin, deva]);
         IReadOnlyList<ShapedCluster> mixed = chain.ShapeRun("a\u0915");

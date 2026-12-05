@@ -11,7 +11,8 @@ namespace OneFont.Fuzz;
 /// bidi levels and order, line breaks, graphemes and fallback.
 ///
 /// Input layout: byte 0 flags (bit 0 right to left, bit 1 kerning off, bits 2-3 which features, bit 4 a language, bit 5 forced
-/// direction, bit 7 the font follows the text; otherwise one of the committed test fonts is used), byte 1 picks the font, byte 2 is the
+/// direction, bit 7 the font follows the text; otherwise one of the committed test fonts is used), byte 1 picks the font (its top bit
+/// shapes every run as a vertical column), byte 2 is the
 /// text length in UTF-16 code units, then the text as little-endian code units, then (bit 7) the font bytes.
 /// Only <see cref="FontFormatException"/> may escape a library call; a broken invariant throws <see cref="InvalidOperationException"/>.
 /// </summary>
@@ -92,9 +93,21 @@ internal static class ShapeTarget
             options.Features.Add(new FontFeature(FeatureTags[(pick + (((flags >> 2) & 3) * 5) + k) % FeatureTags.Length], k));
         }
 
+        options.Vertical = (pick & 0x80) != 0;
         bool rtl = (flags & 1) != 0;
         IReadOnlyList<ShapedCluster> clusters = TextShaping.ShapeRun(text, face, rtl, options);
         CheckClusters(clusters, text.Length);
+        CheckVertical(clusters, options.Vertical);
+        if (options.Vertical)
+        {
+            // The vertical metrics the shaper used are readable on their own and never throw.
+            for (int g = 0; g < 8; g++)
+            {
+                _ = face.GetVerticalAdvance(g * 997);
+                _ = face.GetVerticalOriginX(g * 997);
+                _ = face.GetVerticalOriginY(g * 997);
+            }
+        }
 
         // The reusable result must hold exactly what the list holds. It is shaped twice into one object, so a stale entry would show.
         var run = new ShapedRun();
@@ -335,7 +348,7 @@ internal static class ShapeTarget
         {
             ShapedCluster c = clusters[i];
             ShapedClusterRange r = run.Clusters[i];
-            if (c.Start != r.Start || c.Length != r.Length || c.FaceIndex != r.FaceIndex || c.Advance != r.Advance || c.HasMissingGlyph != r.HasMissingGlyph || r.GlyphStart != glyphs
+            if (c.Start != r.Start || c.Length != r.Length || c.FaceIndex != r.FaceIndex || c.Advance != r.Advance || c.YAdvance != r.YAdvance || c.HasMissingGlyph != r.HasMissingGlyph || r.GlyphStart != glyphs
                 || !c.Glyphs.SequenceEqual(run.GlyphsOf(r)))
             {
                 throw new InvalidOperationException($"cluster {i} differs between the list and the reusable result");
@@ -374,6 +387,28 @@ internal static class ShapeTarget
         if (at != length)
         {
             throw new InvalidOperationException($"clusters cover {at} of {length} units");
+        }
+    }
+
+    // A vertical run has no horizontal advance; a cluster's vertical advance is the sum of its glyphs' and a horizontal run has none.
+    private static void CheckVertical(IReadOnlyList<ShapedCluster> clusters, bool vertical)
+    {
+        foreach (ShapedCluster c in clusters)
+        {
+            int sum = 0;
+            foreach (ShapedGlyph g in c.Glyphs)
+            {
+                sum += g.YAdvance;
+                if (vertical ? g.XAdvance != 0 : g.YAdvance != 0)
+                {
+                    throw new InvalidOperationException("a glyph has an advance along the wrong axis");
+                }
+            }
+
+            if (c.YAdvance != sum)
+            {
+                throw new InvalidOperationException("a cluster's vertical advance is not the sum of its glyphs'");
+            }
         }
     }
 
@@ -432,13 +467,24 @@ internal static class ShapeTarget
             }
         }
 
+        for (int f = 0; f < fonts.Length && f < 128; f++)
+        {
+            // Vertical columns: the pick's top bit (the font pick is taken modulo the number of fonts).
+            int vpick = 128 + ((((f - 128) % fonts.Length) + fonts.Length) % fonts.Length);
+            File.WriteAllBytes(Path.Combine(outDir, $"seed-vertical-{f:D2}"), Build(0, (byte)vpick, SampleTexts[SampleTexts.Length - 1] + "\u3002\u3001\u300C\u3042\u3063AV", null));
+            n++;
+        }
+
         // Font follows the text: fonts small enough to be mutated usefully.
         for (int f = 0; f < fonts.Length; f++)
         {
             if (fonts[f].Data.Length < 120_000)
             {
                 File.WriteAllBytes(Path.Combine(outDir, $"seed-font-{f:D2}"), Build(0x80, 0, SampleTexts[f % SampleTexts.Length], fonts[f].Data));
-                n++;
+
+                // The same with the run shaped as a vertical column (the pick's top bit; 129 is face 0 of a font that follows the text).
+                File.WriteAllBytes(Path.Combine(outDir, $"seed-vertical-font-{f:D2}"), Build(0x80, 0x81, SampleTexts[(f + 9) % SampleTexts.Length], fonts[f].Data));
+                n += 2;
             }
         }
 

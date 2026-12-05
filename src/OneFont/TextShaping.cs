@@ -155,7 +155,7 @@ public static partial class TextShaping
         ShapedRun temp = scratch.Temp;
         temp.Clear();
         uint script = 0;
-        ShapeInto(temp, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script, options?.Script ?? 0);
+        ShapeInto(temp, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script, options?.Script ?? 0, options?.Vertical ?? false);
         return ToClusters(temp, scratch);
     }
 
@@ -180,7 +180,7 @@ public static partial class TextShaping
         uint script = 0;
         try
         {
-            ShapeInto(result, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script, options?.Script ?? 0);
+            ShapeInto(result, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script, options?.Script ?? 0, options?.Vertical ?? false);
         }
         catch (FontFormatException)
         {
@@ -207,7 +207,7 @@ public static partial class TextShaping
             ShapedGlyph[] glyphs = run.Glyphs.ToArray();
             foreach (ref readonly ShapedClusterRange r in ranges)
             {
-                clusters.Add(new ShapedCluster(r.Start, r.Length, r.FaceIndex, r.Advance, r.HasMissingGlyph, glyphs, r.GlyphStart, r.GlyphCount));
+                clusters.Add(new ShapedCluster(r.Start, r.Length, r.FaceIndex, r.Advance, r.YAdvance, r.HasMissingGlyph, glyphs, r.GlyphStart, r.GlyphCount));
             }
         }
 
@@ -218,7 +218,7 @@ public static partial class TextShaping
     internal static FeatureSet FeaturesOf(ShapingOptions? options) => options is null ? FeatureSet.Empty : options.GetFeatureSet();
 
     // Shapes text (a slice of the caller's run starting at baseOffset) with one face and appends its clusters, in logical order.
-    internal static void ShapeInto(ShapedRun result, ReadOnlySpan<char> text, int baseOffset, FontFace face, int faceIndex, bool rightToLeft, uint language, FeatureSet features, ref uint script, uint forcedScript = 0)
+    internal static void ShapeInto(ShapedRun result, ReadOnlySpan<char> text, int baseOffset, FontFace face, int faceIndex, bool rightToLeft, uint language, FeatureSet features, ref uint script, uint forcedScript = 0, bool vertical = false)
     {
         int length = text.Length;
         if (length == 0)
@@ -263,7 +263,7 @@ public static partial class TextShaping
 
             List<ShapedRunGlyph> run = scratch.Run;
             run.Clear();
-            TextShaper.Shape(data, cps.AsSpan(0, n), cl.AsSpan(0, n), language, features, run, rightToLeft, ref script, forcedScript);
+            TextShaper.Shape(data, cps.AsSpan(0, n), cl.AsSpan(0, n), language, features, run, rightToLeft, ref script, forcedScript, vertical);
             AppendClusters(result, scratch, run, baseOffset, length, faceIndex);
         }
         finally
@@ -286,7 +286,7 @@ public static partial class TextShaping
             // Every character was dropped by the shaper (for example a lone joiner next to an Indic letter): one empty cluster keeps the
             // clusters covering the text.
             result.EnsureClusters(clusterBase + 1);
-            result.ClusterArray[clusterBase] = new ShapedClusterRange(baseOffset, length, faceIndex, 0, false, glyphBase, 0);
+            result.ClusterArray[clusterBase] = new ShapedClusterRange(baseOffset, length, faceIndex, 0, 0, false, glyphBase, 0);
             result.SetCounts(glyphBase, clusterBase + 1);
             return;
         }
@@ -308,18 +308,20 @@ public static partial class TextShaping
             int c = run[g].Cluster;
             int e = g;
             int advance = 0;
+            int yAdvance = 0;
             bool missing = false;
             while (e < count && run[e].Cluster == c)
             {
                 ShapedRunGlyph r = run[e];
-                glyphs[glyphBase + e] = new ShapedGlyph(r.GlyphId, r.XAdvance, r.XOffset, r.YOffset);
+                glyphs[glyphBase + e] = new ShapedGlyph(r.GlyphId, r.XAdvance, r.XOffset, r.YOffset, r.YAdvance);
                 origins[glyphBase + e] = new ShapedGlyphOrigin(r.CodePoint, baseOffset + r.Cluster, glyphBase + e);
                 advance += r.XAdvance;
+                yAdvance += r.YAdvance;
                 missing |= r.GlyphId == 0 && !IsInvisible(r.CodePoint);
                 e++;
             }
 
-            ranges[clusterBase + m++] = new ShapedClusterRange(c, 0, faceIndex, advance, missing, glyphBase + g, e - g);
+            ranges[clusterBase + m++] = new ShapedClusterRange(c, 0, faceIndex, advance, yAdvance, missing, glyphBase + g, e - g);
             sorted &= c >= lastStart;
             lastStart = c;
             g = e;
