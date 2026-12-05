@@ -40,6 +40,7 @@ internal static class Program
         Check("line breaks", breaks[3] == LineBreakOpportunity.Allowed && breaks[1] == LineBreakOpportunity.None);
         Check("graphemes", ((ReadOnlySpan<int>)TextSegmentation.GetGraphemeBoundaries("e\u0301a")).SequenceEqual([0, 2, 3]));
         Check("word boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetWordBoundaries("can't go")).SequenceEqual([0, 5, 6, 8]));
+        Check("phrase boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetPhraseBoundaries("今日は天気がいいですね。", "ja")).SequenceEqual([0, 3, 6, 12]));
         Check("sentence boundaries", ((ReadOnlySpan<int>)TextSegmentation.GetSentenceBoundaries("Hi. Yo!")).SequenceEqual([0, 4, 7]));
         const string thaiText = "\u0E09\u0E31\u0E19\u0E0A\u0E2D\u0E1A\u0E01\u0E34\u0E19";
         LineBreakOpportunity[] thaiBreaks = TextSegmentation.GetLineBreakOpportunities(thaiText, new LineBreakOptions { Dictionary = true });

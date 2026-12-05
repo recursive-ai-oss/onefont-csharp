@@ -123,6 +123,25 @@ The Burmese list's own licence, as the file carries it:
     ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
     SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+## Japanese phrase model (trained on UD Japanese-GSD)
+
+`src/OneFont/Unicode/PhraseData.g.cs` holds the weights of the model behind `TextSegmentation.GetPhraseBoundaries`. They were trained by `tools/phrases/train.py`
+on the bunsetsu labels (`BunsetuBILabel`) of the Universal Dependencies Japanese-GSD treebank, release data pinned in `tools/phrases/fetch.py`
+(UD_Japanese-GSD at commit c662dc96ed5ee5ac0fc8b5e44261557e431f50e6, train, dev and test files, SHA-256 values in the script), and nothing else.
+The weights are a statistical summary of those labels: no sentence of the treebank is stored in the package.
+
+- **Corpus:** Universal Dependencies Japanese-GSD. Annotations by Mai Omura, Yusuke Miyao, Hiroshi Kanayama, Hiroshi Matsuda, Aya Wakasa,
+  Kayo Yamashita, Masayuki Asahara, Takaaki Tanaka, Yugo Murawaki, Yuji Matsumoto, Kaoru Ito, Taishi Chika, Shinsuke Mori and Sumire Uematsu;
+  original Google Universal Dependency Treebank v2.0 by Ryan McDonald, Joakim Nivre and colleagues (Google), converted from Adam LaMontagne,
+  Milan Souček, Timo Järvinen and Alessandra Radici. https://github.com/UniversalDependencies/UD_Japanese-GSD
+- **Licence:** Creative Commons Attribution-ShareAlike 4.0 International (https://creativecommons.org/licenses/by-sa/4.0/legalcode). The
+  treebank's `LICENSE.txt` says: "The treebank is licensed under the Creative Commons License Attribution-ShareAlike 4.0 International." Its
+  README says Google dropped the earlier non-commercial restriction in release 2.5. Google asserts no ownership of the underlying sentences.
+- **Changes:** the model weights are derived from the corpus' bunsetsu annotation; they are released with this package under `MIT OR Apache-2.0`
+  together with the training code, which reproduces them from the pinned corpus.
+- **Measurement only, not used in training and not shipped:** UD_Japanese-PUD (text CC BY-SA 3.0, Google), pinned in the same script, serves as
+  held-out text for the agreement figures in `docs/segmentation.md`. BudouX is run as an external program for the same comparison; none of its code
+  or weights is used.
 
 ## Noto font subsets (test data only)
 

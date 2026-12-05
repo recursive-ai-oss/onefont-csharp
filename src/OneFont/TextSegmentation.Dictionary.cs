@@ -10,7 +10,7 @@ public static partial class TextSegmentation
     /// <paramref name="options"/> asks for.
     /// </summary>
     /// <param name="text">The text.</param>
-    /// <param name="options">The options; <see langword="null"/> or <see cref="LineBreakOptions.Dictionary"/> false gives exactly the result without options.</param>
+    /// <param name="options">The options; <see langword="null"/>, or every extra off (or <see cref="LineBreakOptions.Phrases"/> without a Japanese <see cref="LineBreakOptions.Language"/>), gives exactly the result without options.</param>
     /// <returns><c>text.Length + 1</c> entries, laid out as <see cref="GetLineBreakOpportunities(ReadOnlySpan{char})"/> returns them.</returns>
     public static LineBreakOpportunity[] GetLineBreakOpportunities(ReadOnlySpan<char> text, LineBreakOptions? options)
     {
@@ -26,7 +26,7 @@ public static partial class TextSegmentation
     /// <exception cref="ArgumentException"><paramref name="opportunities"/> is shorter than <c>text.Length + 1</c>.</exception>
     public static void GetLineBreakOpportunities(ReadOnlySpan<char> text, Span<LineBreakOpportunity> opportunities, LineBreakOptions? options)
     {
-        if (options is null || !options.Dictionary)
+        if (options is null || !(options.Dictionary || PhrasesOn(options)))
         {
             GetLineBreakOpportunities(text, opportunities);
             return;
@@ -42,7 +42,7 @@ public static partial class TextSegmentation
         {
             Span<byte> bytes = raw.AsSpan(0, text.Length + 1);
             LineBreaker.Fill(text, bytes);
-            DictionarySegmenter.AddLineBreaks(text, bytes);
+            ApplyExtras(text, bytes, options);
             for (int i = 0; i < bytes.Length; i++)
             {
                 opportunities[i] = (LineBreakOpportunity)bytes[i];
@@ -62,9 +62,24 @@ public static partial class TextSegmentation
     public static void FillLineBreakOpportunities(ReadOnlySpan<char> text, Span<byte> opportunities, LineBreakOptions? options)
     {
         FillLineBreakOpportunities(text, opportunities);
-        if (options is not null && options.Dictionary)
+        if (options is not null)
+        {
+            ApplyExtras(text, opportunities, options);
+        }
+    }
+
+    private static bool PhrasesOn(LineBreakOptions options) => options.Phrases && IsJapanese(options.Language);
+
+    private static void ApplyExtras(ReadOnlySpan<char> text, Span<byte> opportunities, LineBreakOptions options)
+    {
+        if (options.Dictionary)
         {
             DictionarySegmenter.AddLineBreaks(text, opportunities);
+        }
+
+        if (PhrasesOn(options))
+        {
+            PhraseBreaker.RestrictLineBreaks(text, opportunities);
         }
     }
 
