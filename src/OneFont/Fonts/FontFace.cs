@@ -20,6 +20,8 @@ internal sealed class FontData
     private readonly ConcurrentDictionary<uint, int> _kerning = new();
     private readonly HvarTable? _hvar;
     private readonly VerticalMetrics? _vertical;
+    private BaseTable? _base;
+    private volatile bool _baseRead; // the BASE table is read on the first baseline query
     private readonly int[]? _advanceCache;
     private readonly int[]? _lsbCache;
 
@@ -398,6 +400,25 @@ internal sealed class FontData
 
     /// <summary>Whether the font has vertical metrics: usable <c>vhea</c> and <c>vmtx</c> tables.</summary>
     public bool HasVerticalMetrics => _vertical is not null;
+
+    /// <summary>Looks up a baseline in the horizontal axis of the <c>BASE</c> table, reading the table on the first call.</summary>
+    public bool TryGetBaseline(uint baselineTag, uint scriptTag, out int units)
+    {
+        if (!_baseRead)
+        {
+            // Racing readers build the same value, so no lock is needed.
+            _base = _tables.TryGetValue(Be.Tag("BASE"), out ReadOnlyMemory<byte> t) ? BaseTable.TryCreate(t) : null;
+            _baseRead = true;
+        }
+
+        if (_base is null)
+        {
+            units = 0;
+            return false;
+        }
+
+        return _base.TryGetBaseline(baselineTag, scriptTag, out units);
+    }
 
     /// <summary>
     /// The ascent and descent the line is measured with: the OS/2 typographic values when the font asks for them (fsSelection bit 7) or

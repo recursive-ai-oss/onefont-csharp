@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Added `FontFace.TryGetBaseline(baselineTag, scriptTag, out units)`: the coordinate of a baseline (`romn`, `ideo`, `hang`, `math`, `icfb`, `icft`, `idtp`, ...) from the horizontal axis of the OpenType `BASE` table, in font units, with the `DFLT` script record as the fallback for a script the font does not list. The table is read on the first query and queries allocate nothing; a missing, malformed or truncated table gives `false`. The vertical axis, reference points and device tables are not read.
+
 ## [1.8.0-preview.1] - 2026-12-05
 
 - Added vertical metrics: `FontFace.HasVerticalMetrics`, `GetVerticalAdvance`, `GetVerticalOriginX` and `GetVerticalOriginY` read `vhea`/`vmtx`, `VORG` and, at a variable font's instance, `VVAR` deltas (advance heights, top side bearings, vertical origins). A font without vertical metrics gets the browsers' fallback: the line's ascent plus descent as the advance, the origin at the ascent and centered horizontally.
