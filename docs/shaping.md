@@ -115,7 +115,7 @@ A chain holds 1 to 32 faces (`FontFallbackChain.MaxFaces`); the constructor thro
 
 ## Fonts
 
-TrueType (`glyf`), OpenType with CFF (CFF1) outlines, and TrueType Collections; `cmap` (a Unicode subtable is required), `head`, `hhea`, `hmtx`, `maxp`, `OS/2`, `name`, `post`, `kern`. Variable fonts are read for TrueType (`glyf` with `gvar`) and CFF2 outlines (see "Variable fonts"). Not read: WOFF, WOFF2, colour tables, hinting instructions, vertical metrics.
+TrueType (`glyf`), OpenType with CFF (CFF1) outlines, and TrueType Collections; `cmap` (a Unicode subtable is required), `head`, `hhea`, `hmtx`, `maxp`, `OS/2`, `name`, `post`, `kern`, the vertical metrics tables `vhea`, `vmtx` and `VORG` (with `VVAR` at a variable font instance) and the horizontal axis of `BASE`. Variable fonts are read for TrueType (`glyf` with `gvar`) and CFF2 outlines (see "Variable fonts"). Vertical text is shaped with `ShapingOptions.Vertical` (zero `XAdvance`, negative `YAdvance`; see `vertical.md`). Not read: WOFF, WOFF2, color tables, hinting instructions.
 
 Bounds: at most 256 faces per collection, 256 tables per face, 128 MiB per table, 8,192 cached outlines per face, 2^18 segments per outline. Every offset and length from the font is range-checked.
 
