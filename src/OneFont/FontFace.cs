@@ -264,6 +264,9 @@ public sealed class FontFace
     /// <summary>Gets whether the outlines are CFF (cubic) rather than TrueType (quadratic).</summary>
     public bool IsCff => _data.IsCff;
 
+    /// <summary>Gets whether the font has outlines (a <c>glyf</c> or <c>CFF </c>/<c>CFF2</c> table). A font with only bitmap (<c>CBDT</c>, <c>sbix</c>) or SVG glyphs loads with this false: every glyph's outline is empty and its ink bounds are empty, while the character map, advances, metrics, names and GSUB/GPOS shaping work as in any other font.</summary>
+    public bool HasOutlines => _data.HasOutlines;
+
     /// <summary>Gets the design units per em (16 to 16384); every metric, advance and outline coordinate is in these units.</summary>
     public int UnitsPerEm => _data.UnitsPerEm;
 

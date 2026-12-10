@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Added `FontFace.HasOutlines`. A font with no `glyf`, `CFF ` or `CFF2` table (colour emoji fonts that carry only `CBDT`/`CBLC`, `sbix` or `SVG ` glyphs) now loads instead of throwing `FontFormatException`: every glyph has an empty outline and empty ink bounds, and the character map, advances, metrics, names and shaping work as for any other font. `cmap`, `head`, `hhea`, `maxp` and `hmtx` are still required. A `glyf` table without `loca` (or the reverse) is still an error.
+
 ## [1.8.0] - 2026-12-06
 
 - Added `FontFace.TryGetBaseline(baselineTag, scriptTag, out units)`: the coordinate of a baseline (`romn`, `ideo`, `hang`, `math`, `icfb`, `icft`, `idtp`, ...) from the horizontal axis of the OpenType `BASE` table, in font units, with the `DFLT` script record as the fallback for a script the font does not list. The table is read on the first query and queries allocate nothing; a missing, malformed or truncated table gives `false`. The vertical axis, reference points and device tables are not read.

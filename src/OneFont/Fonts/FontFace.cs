@@ -89,7 +89,7 @@ internal sealed class FontData
         {
             _cff = new CffGlyphs(cff2, isV2: true, Coordinates);
         }
-        else
+        else if (_tables.ContainsKey(Be.Tag("glyf")) || _tables.ContainsKey(Be.Tag("loca")))
         {
             GvarTable? gvar = null;
             if (Coordinates.Length > 0 && _tables.TryGetValue(Be.Tag("gvar"), out ReadOnlyMemory<byte> gv))
@@ -99,6 +99,8 @@ internal sealed class FontData
 
             _glyf = new TrueTypeGlyphs(Table("glyf", required: true), Table("loca", required: true), locaFormat != 0, NumGlyphs, gvar, Coordinates);
         }
+
+        // A font with neither glyf nor CFF carries bitmap or SVG glyphs only (OpenType CBDT, sbix and SVG chapters): every outline is empty.
 
         int fsSelection = 0;
         if (_tables.TryGetValue(Be.Tag("OS/2"), out ReadOnlyMemory<byte> os2m) && os2m.Length >= 78)
@@ -271,6 +273,8 @@ internal sealed class FontData
     public string? PostScriptName { get; }
 
     public bool IsCff => _cff is not null;
+
+    public bool HasOutlines => _cff is not null || _glyf is not null;
 
     /// <summary>GSUB, GPOS and GDEF, with the shape plans built from them.</summary>
     public OtFace Layout { get; }
@@ -537,7 +541,7 @@ internal sealed class FontData
             return o;
         }
 
-        o = _cff is not null ? _cff.Load(glyph) : _glyf!.Load(glyph);
+        o = _cff is not null ? _cff.Load(glyph) : _glyf is not null ? _glyf.Load(glyph) : GlyphOutline.Empty;
         if (_outlines.Count >= MaxCachedOutlines)
         {
             _outlines.Clear();
