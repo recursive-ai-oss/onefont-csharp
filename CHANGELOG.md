@@ -4,6 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Fixed: a glyph made by a substitution whose first character is a zero width joiner or non-joiner (a ligature of ZWJ and the next character, as emoji fonts build family sequences) is no longer dropped from the run; only the character's own cmap glyph (or glyph 0) is hidden.
 - Added `FontFace.HasOutlines`. A font with no `glyf`, `CFF ` or `CFF2` table (colour emoji fonts that carry only `CBDT`/`CBLC`, `sbix` or `SVG ` glyphs) now loads instead of throwing `FontFormatException`: every glyph has an empty outline and empty ink bounds, and the character map, advances, metrics, names and shaping work as for any other font. `cmap`, `head`, `hhea`, `maxp` and `hmtx` are still required. A `glyf` table without `loca` (or the reverse) is still an error.
 
 ## [1.8.0] - 2026-12-06
