@@ -265,7 +265,7 @@ internal static class TextShaper
         {
             for (int i = buffer.Count - 1; i >= 0; i--)
             {
-                if (buffer[i].CodePoint is 0x200C or 0x200D)
+                if (buffer[i].CodePoint is 0x200C or 0x200D && IsOwnGlyph(face, in buffer[i]))
                 {
                     buffer.RemoveAt(i);
                 }
@@ -341,9 +341,10 @@ internal static class TextShaper
         {
             ref GlyphInfo info = ref buffer[i];
             ref GlyphPos pos = ref buffer.Pos[i];
-            if (info.CodePoint is 0x200D or 0x200C)
+            if (info.CodePoint is 0x200D or 0x200C && IsOwnGlyph(face, in info))
             {
-                // A zero width joiner or non-joiner only shapes its neighbors; it is not drawn.
+                // A zero width joiner or non-joiner only shapes its neighbors (Unicode 5.21, default ignorable code points); it is not drawn. A glyph a substitution made (a ligature
+                // of a joiner and the character after it, as emoji fonts build ZWJ sequences) is a real glyph and stays.
                 continue;
             }
 
@@ -359,6 +360,9 @@ internal static class TextShaper
             });
         }
     }
+
+    /// <summary>True when the glyph is the character's own unsubstituted cmap glyph, or .notdef: the only glyphs hidden for a default-ignorable character.</summary>
+    private static bool IsOwnGlyph(FontData face, in GlyphInfo info) => info.Glyph == 0 || info.Glyph == face.GetGlyphIndex(info.CodePoint);
 
     private static readonly FeatureSet KernOnly = FeatureSet.Create([(Tag.Mark, 0), (Tag.Mkmk, 0), (Tag.Curs, 0)]);
 

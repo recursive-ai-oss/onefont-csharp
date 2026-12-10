@@ -264,6 +264,9 @@ public sealed class FontFace
     /// <summary>Gets whether the outlines are CFF (cubic) rather than TrueType (quadratic).</summary>
     public bool IsCff => _data.IsCff;
 
+    /// <summary>Gets whether the font has outlines (a <c>glyf</c> or <c>CFF </c>/<c>CFF2</c> table). A font with only bitmap (<c>CBDT</c>, <c>sbix</c>) or SVG glyphs loads with this false: every glyph's outline is empty and its ink bounds are empty, while the character map, advances, metrics, names and GSUB/GPOS shaping work as in any other font.</summary>
+    public bool HasOutlines => _data.HasOutlines;
+
     /// <summary>Gets the design units per em (16 to 16384); every metric, advance and outline coordinate is in these units.</summary>
     public int UnitsPerEm => _data.UnitsPerEm;
 
@@ -401,6 +404,18 @@ public sealed class FontFace
     /// <exception cref="ArgumentNullException"><paramref name="tag"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="tag"/> is longer than four characters or has a character above U+00FF.</exception>
     public ReadOnlyMemory<byte> GetTable(string tag) => _data.TryGetTable(ParseTag(tag), out ReadOnlyMemory<byte> t) ? t : default;
+
+    /// <summary>
+    /// Gets the coordinate of a baseline from the horizontal axis of the font's OpenType <c>BASE</c> table (for example the
+    /// ideographic-em-box or the hanging baseline of a script). The table is read on the first call and kept; later calls allocate nothing.
+    /// </summary>
+    /// <param name="baselineTag">The four-character baseline tag, such as <c>"romn"</c>, <c>"ideo"</c>, <c>"hang"</c>, <c>"math"</c>, <c>"icfb"</c>, <c>"icft"</c> or <c>"idtp"</c>; a tag shorter than four characters is padded with spaces.</param>
+    /// <param name="scriptTag">The OpenType script tag, such as <c>"latn"</c> or <c>"DFLT"</c>. When the font has no record for the script, the <c>DFLT</c> record is used.</param>
+    /// <param name="units">When the method returns <see langword="true"/>, the coordinate in font design units, y up, relative to the glyph origin (negative below it); otherwise 0. The coordinate of a variable font is the one stored for the default instance. The reference point and device data of the extended coordinate formats are ignored.</param>
+    /// <returns><see langword="true"/> when the font has a <c>BASE</c> table with a horizontal axis, a record for the script (or <c>DFLT</c>) with base values, and the baseline tag. <see langword="false"/> otherwise, including when the table is malformed or truncated; it never throws for font data.</returns>
+    /// <exception cref="ArgumentNullException">A tag is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A tag is empty, longer than four characters or has a character above U+00FF.</exception>
+    public bool TryGetBaseline(string baselineTag, string scriptTag, out int units) => _data.TryGetBaseline(ParseTag(baselineTag), ParseTag(scriptTag), out units);
 
     /// <summary>Gets whether the font has a table with the given tag (see <see cref="GetTable"/>), even an empty one.</summary>
     /// <param name="tag">The four-character table tag.</param>

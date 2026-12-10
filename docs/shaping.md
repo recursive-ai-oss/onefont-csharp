@@ -78,7 +78,7 @@ Checked through its public API with 17 Noto subsets (`tests/testdata/fonts/Noto*
 - **broken-cluster.** A mark without a base: we insert the dotted circle first, in logical order, and the mark follows it (a pre-base matra moves in front of the circle as it would in front of a consonant). The reference puts the circle after the mark.
 - **myanmar-reorder.** The reference does no reordering for Myanmar. We follow the Myanmar script document: the pre-base vowel E (U+1031) moves to the start of the cluster and medial Ra (U+103C) to just before the base, so E comes first; a consonant + asat + virama before a consonant is a kinzi, which is placed directly after the base (not at the front, as a reph is) so the font's above-base lookups see base, kinzi, vowel; and a virama joins two consonants into the font's stacked form.
 - **tibetan-extra-glyph.** For U+0F40 followed by U+0F73 or U+0F81 we output the consonant with aa, then the vowel sign; the reference appends an extra dotted circle.
-- **joiner-kerning.** ZWJ/ZWNJ glyphs are removed after substitution, so pair adjustment sees the neighbours next to each other.
+- **joiner-kerning.** ZWJ and ZWNJ glyphs are removed after substitution, so pair adjustment sees the neighbors next to each other. Only the character's own unsubstituted cmap glyph (or glyph 0) is removed: a glyph a substitution made stays, with its cluster and advance, even when its first character is one of these (a ligature of ZWJ and the next character, as emoji fonts build family sequences).
 - **ignore-marks-pair, below-mark-offset.** Malayalam i/ii: a pair lookup with IgnoreMarks does not apply to a second glyph the GDEF table calls a mark (OpenType lookup flags); the reference applies it. Gujarati u/uu/vocalic r: the font's contextual `dist`/`blwm` single positioning applies in ours and not in the reference.
 - **sara-am.** The nikhahit goes in front of the tone mark; the reference leaves them overlapping.
 - **kannada-conjunct.** We form the font's conjunct and conjunct + matra ligatures; the reference breaks the ligature.
@@ -115,7 +115,7 @@ A chain holds 1 to 32 faces (`FontFallbackChain.MaxFaces`); the constructor thro
 
 ## Fonts
 
-TrueType (`glyf`), OpenType with CFF (CFF1) outlines, and TrueType Collections; `cmap` (a Unicode subtable is required), `head`, `hhea`, `hmtx`, `maxp`, `OS/2`, `name`, `post`, `kern`. Variable fonts are read for TrueType (`glyf` with `gvar`) and CFF2 outlines (see "Variable fonts"). Not read: WOFF, WOFF2, colour tables, hinting instructions, vertical metrics.
+TrueType (`glyf`), OpenType with CFF (CFF1) outlines, and TrueType Collections; `cmap` (a Unicode subtable is required), `head`, `hhea`, `hmtx`, `maxp`, `OS/2`, `name`, `post`, `kern`, the vertical metrics tables `vhea`, `vmtx` and `VORG` (with `VVAR` at a variable font instance) and the horizontal axis of `BASE`. Variable fonts are read for TrueType (`glyf` with `gvar`) and CFF2 outlines (see "Variable fonts"). Vertical text is shaped with `ShapingOptions.Vertical` (zero `XAdvance`, negative `YAdvance`; see `vertical.md`). Not read: WOFF, WOFF2, color tables, hinting instructions.
 
 Bounds: at most 256 faces per collection, 256 tables per face, 128 MiB per table, 8,192 cached outlines per face, 2^18 segments per outline. Every offset and length from the font is range-checked.
 

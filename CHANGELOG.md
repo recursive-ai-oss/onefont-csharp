@@ -4,8 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-## [1.8.0-preview.1] - 2026-12-05
+- Fixed: a glyph made by a substitution whose first character is a zero width joiner or non-joiner (a ligature of ZWJ and the next character, as emoji fonts build family sequences) is no longer dropped from the run; only the character's own cmap glyph (or glyph 0) is hidden.
+- Added `FontFace.HasOutlines`. A font with no `glyf`, `CFF ` or `CFF2` table (colour emoji fonts that carry only `CBDT`/`CBLC`, `sbix` or `SVG ` glyphs) now loads instead of throwing `FontFormatException`: every glyph has an empty outline and empty ink bounds, and the character map, advances, metrics, names and shaping work as for any other font. `cmap`, `head`, `hhea`, `maxp` and `hmtx` are still required. A `glyf` table without `loca` (or the reverse) is still an error.
 
+## [1.8.0] - 2026-12-06
+
+- Added `FontFace.TryGetBaseline(baselineTag, scriptTag, out units)`: the coordinate of a baseline (`romn`, `ideo`, `hang`, `math`, `icfb`, `icft`, `idtp`, ...) from the horizontal axis of the OpenType `BASE` table, in font units, with the `DFLT` script record as the fallback for a script the font does not list. The table is read on the first query and queries allocate nothing; a missing, malformed or truncated table gives `false`. The vertical axis, reference points and device tables are not read.
 - Added vertical metrics: `FontFace.HasVerticalMetrics`, `GetVerticalAdvance`, `GetVerticalOriginX` and `GetVerticalOriginY` read `vhea`/`vmtx`, `VORG` and, at a variable font's instance, `VVAR` deltas (advance heights, top side bearings, vertical origins). A font without vertical metrics gets the browsers' fallback: the line's ascent plus descent as the advance, the origin at the ascent and centered horizontally.
 - Added vertical shaping: `ShapingOptions.Vertical` turns on GSUB `vert` (`vrt2` and GPOS `vkrn` stay off unless asked for with `Features`, as in HarfBuzz), turns off the horizontal-text features (`kern`, `curs`, `dist` and, in the simple scripts, `liga`, `clig`, `calt`, `rclt`), and gives every glyph a zero `XAdvance`, a negative `YAdvance` (new on `ShapedGlyph`, `CodePointGlyph`, `ShapedCluster` and `ShapedClusterRange`; 0 in horizontal runs) and offsets measured from the vertical origin, through `ShapeRun`, the reusable `ShapedRun`, `ShapeCodePoints` and `FontFallbackChain`. A warmed-up vertical run allocates nothing. `ShapedGlyph` and `CodePointGlyph` gain a constructor with the vertical advance. Documentation: `docs/vertical.md`, including the measured differences from HarfBuzz.
 - Added `UnicodeProperties.GetVerticalOrientation` and the `VerticalOrientation` enum: the UAX #50 Vertical_Orientation property (U, R, Tu, Tr) from the Unicode 17.0.0 data, to split a mixed run into upright and sideways pieces.
@@ -83,6 +87,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - First version. Fonts: TrueType, OpenType with CFF outlines, TrueType Collections. Shaping: GSUB and GPOS with every lookup type and flag; Arabic, Indic, Universal Shaping Engine, Thai and Lao shapers. Unicode 17: bidi levels and order (UAX #9), line break opportunities (UAX #14), grapheme boundaries (UAX #29). Font fallback chain. Glyph outlines through a sink.
 - `TextShaping.ShapeRun` returns clusters that start at offset 0 and follow each other to the end of the text, even when the shaper drops characters (a joiner before an Indic letter).
 
+[1.8.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.8.0
 [1.7.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.7.0
 [1.7.0-preview.4]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.7.0-preview.4
 [1.6.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.6.0

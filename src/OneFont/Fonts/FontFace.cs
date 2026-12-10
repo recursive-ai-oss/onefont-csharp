@@ -20,6 +20,8 @@ internal sealed class FontData
     private readonly ConcurrentDictionary<uint, int> _kerning = new();
     private readonly HvarTable? _hvar;
     private readonly VerticalMetrics? _vertical;
+    private BaseTable? _base;
+    private volatile bool _baseRead; // the BASE table is read on the first baseline query
     private readonly int[]? _advanceCache;
     private readonly int[]? _lsbCache;
 
@@ -87,7 +89,7 @@ internal sealed class FontData
         {
             _cff = new CffGlyphs(cff2, isV2: true, Coordinates);
         }
-        else
+        else if (_tables.ContainsKey(Be.Tag("glyf")) || _tables.ContainsKey(Be.Tag("loca")))
         {
             GvarTable? gvar = null;
             if (Coordinates.Length > 0 && _tables.TryGetValue(Be.Tag("gvar"), out ReadOnlyMemory<byte> gv))
@@ -97,6 +99,8 @@ internal sealed class FontData
 
             _glyf = new TrueTypeGlyphs(Table("glyf", required: true), Table("loca", required: true), locaFormat != 0, NumGlyphs, gvar, Coordinates);
         }
+
+        // A font with neither glyf nor CFF carries bitmap or SVG glyphs only (OpenType CBDT, sbix and SVG chapters): every outline is empty.
 
         int fsSelection = 0;
         if (_tables.TryGetValue(Be.Tag("OS/2"), out ReadOnlyMemory<byte> os2m) && os2m.Length >= 78)
@@ -270,6 +274,8 @@ internal sealed class FontData
 
     public bool IsCff => _cff is not null;
 
+    public bool HasOutlines => _cff is not null || _glyf is not null;
+
     /// <summary>GSUB, GPOS and GDEF, with the shape plans built from them.</summary>
     public OtFace Layout { get; }
 
@@ -399,6 +405,25 @@ internal sealed class FontData
     /// <summary>Whether the font has vertical metrics: usable <c>vhea</c> and <c>vmtx</c> tables.</summary>
     public bool HasVerticalMetrics => _vertical is not null;
 
+    /// <summary>Looks up a baseline in the horizontal axis of the <c>BASE</c> table, reading the table on the first call.</summary>
+    public bool TryGetBaseline(uint baselineTag, uint scriptTag, out int units)
+    {
+        if (!_baseRead)
+        {
+            // Racing readers build the same value, so no lock is needed.
+            _base = _tables.TryGetValue(Be.Tag("BASE"), out ReadOnlyMemory<byte> t) ? BaseTable.TryCreate(t) : null;
+            _baseRead = true;
+        }
+
+        if (_base is null)
+        {
+            units = 0;
+            return false;
+        }
+
+        return _base.TryGetBaseline(baselineTag, scriptTag, out units);
+    }
+
     /// <summary>
     /// The ascent and descent the line is measured with: the OS/2 typographic values when the font asks for them (fsSelection bit 7) or
     /// has no usable <c>hhea</c> ones, else <c>hhea</c>. The descent is negative below the baseline.
@@ -516,7 +541,7 @@ internal sealed class FontData
             return o;
         }
 
-        o = _cff is not null ? _cff.Load(glyph) : _glyf!.Load(glyph);
+        o = _cff is not null ? _cff.Load(glyph) : _glyf is not null ? _glyf.Load(glyph) : GlyphOutline.Empty;
         if (_outlines.Count >= MaxCachedOutlines)
         {
             _outlines.Clear();

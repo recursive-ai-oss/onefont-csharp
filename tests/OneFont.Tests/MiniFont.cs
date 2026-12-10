@@ -75,6 +75,15 @@ internal static class MiniFont
         return Sfnt(0x00010000, ("glyf"u8.ToArray(), glyf.ToArray()), ("loca"u8.ToArray(), loca), localIndexToLoc: 1, extra: extra, maxpData: maxp);
     }
 
+    /// <summary>A font with no outline table: only a bitmap-glyph table (<c>CBDT</c> with its <c>CBLC</c>, or <c>sbix</c>). Glyph 1 is 'A' (advance 600).</summary>
+    public static byte[] BitmapOnly(bool sbix)
+    {
+        byte[] stub = [0, 3, 0, 0, 0, 0, 0, 0];
+        return sbix
+            ? Sfnt(0x00010000, ("sbix"u8.ToArray(), [0, 1, 0, 0, 0, 0, 0, 0]))
+            : Sfnt(0x00010000, ("CBDT"u8.ToArray(), stub), ("CBLC"u8.ToArray(), stub));
+    }
+
     private static byte[] Sfnt(uint version, (byte[] Tag, byte[] Data) outline1, (byte[] Tag, byte[] Data)? outline2 = null, int localIndexToLoc = 0, IEnumerable<(byte[] Tag, byte[] Data)>? extra = null, byte[]? maxpData = null)
     {
         byte[] head = new byte[54];
