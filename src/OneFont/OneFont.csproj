@@ -4,12 +4,12 @@
     <AssemblyName>$(LibName)</AssemblyName>
     <RootNamespace>$(LibName)</RootNamespace>
     <PackageId>$(PackagePrefix)$(LibName)</PackageId>
-    <Description>Fonts and text shaping with no dependency beyond .NET: loads TrueType, OpenType (CFF) and TrueType Collection fonts, shapes text with OpenType GSUB and GPOS (Arabic, Indic, Southeast Asian and universal shapers), and provides the Unicode bidirectional, line breaking, grapheme, word and sentence boundary algorithms and font fallback.</Description>
+    <Description>Font loading, OpenType text shaping and subsetting for .NET in pure C#, with no native dependencies. It shapes Arabic, Indic, Southeast Asian and other complex scripts with OpenType GSUB and GPOS, returns glyph outlines, and implements the Unicode bidirectional, line-break and segmentation algorithms.</Description>
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageTags>font;text;shaping;opentype;truetype;unicode;bidi;nativeaot;trimmable</PackageTags>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
+    <PackageTags>font;text;shaping;opentype;truetype;woff;unicode;bidi;harfbuzz;complex-scripts;arabic;indic;subset;nativeaot;trimmable</PackageTags>
     <PackageReleaseNotes>See CHANGELOG.md in the repository.</PackageReleaseNotes>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
@@ -36,7 +36,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../PACKAGE.md" Pack="true" PackagePath="/" />
     <None Include="../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 

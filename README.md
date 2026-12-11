@@ -1,79 +1,26 @@
 # OneFont
 
-**A font and text-shaping library for .NET with no dependency beyond .NET itself.** Load a TrueType or OpenType font, shape a run of text, and get glyphs, advances, offsets and clusters back, with the Unicode bidirectional, line breaking and grapheme algorithms and font fallback alongside. Pure C#, safe code only, NativeAOT and trimming clean.
+Font loading, OpenType text shaping and subsetting for .NET in pure C#, with no native dependencies.
 
-[![CI](https://github.com/recursive-ai-oss/onefont-csharp/actions/workflows/ci.yml/badge.svg)](https://github.com/recursive-ai-oss/onefont-csharp/actions/workflows/ci.yml)
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](#install)
-[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+[![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OneFont)](https://www.nuget.org/packages/RecursiveAI.OneFont) A stable 1.x release on nuget.org (1.9.0). It also returns glyph outlines and implements the Unicode bidirectional, line-break and text-segmentation algorithms.
 
-## What it does
+![Devanagari and Arabic shaped by OneFont and drawn from its glyph outlines](docs/img/shaping.png)
 
-- **Fonts.** TrueType (`glyf`), OpenType with CFF and CFF2 outlines and TrueType Collections: `cmap`, `head`, `hhea`, `hmtx`, `OS/2`, `name`, `post`, `kern`, GDEF. Variable fonts: `fvar`, `avar`, `gvar`, `HVAR`, `MVAR`, CFF2 `blend`, GPOS variation indices and FeatureVariations, through `face.WithVariations(FontVariation.Weight(700))` or `face.WithNamedInstance("Bold")`; outlines, advances, metrics and shaping all follow the instance. Every read is bounds-checked; damaged fonts raise `FontFormatException` or, for layout tables, are ignored.
-- **Shaping.** The OpenType GSUB (types 1 to 8) and GPOS (types 1 to 9) engine with every lookup flag, features and BCP 47 language, and script shapers for Arabic (with Syriac and N'Ko), the Indic scripts, the Universal Shaping Engine scripts (Khmer, Myanmar, Sinhala, Tibetan, Balinese, Javanese and more), and Thai and Lao. Work, depth and growth budgets keep hostile fonts cheap.
-- **Unicode.** UAX #9 bidi (levels and visual order), UAX #14 line break opportunities and UAX #29 grapheme, word and sentence boundaries, on Unicode 17 data, passing the official conformance files; optional dictionary word breaking for Thai, Lao, Khmer and Burmese ([docs/segmentation.md](docs/segmentation.md)).
-- **Fallback.** A chain of up to 32 faces; each grapheme cluster is shaped with the first face that has its character, using that face's own tables.
-- **Outlines.** Glyph outlines as move, line, quadratic and cubic segments through a small sink interface.
-- **Vertical text.** Vertical metrics (`vhea`, `vmtx`, `VORG`, `VVAR`, with the browsers' fallback for a font without them), shaping for a vertical column (`ShapingOptions.Vertical`: `vert`, optional `vrt2` and `vkrn`, glyph advances and offsets from the vertical origin) and the Unicode Vertical_Orientation property (`UnicodeProperties.GetVerticalOrientation`). See [docs/vertical.md](docs/vertical.md).
-- **Ink bounds and skip-ink intercepts.** `GetGlyphBounds` and `GetGlyphIntercepts` give a glyph's tight bounds and where its ink crosses a horizontal band, without drawing it. See [docs/glyphs.md](docs/glyphs.md).
-- **Writing fonts.** Build an OpenType-CFF font from outlines, advances and a text-to-glyph map (`FontBuilder`), cut a TrueType or OpenType-CFF font down to the glyphs a document uses (`FontSubsetter`), and pack either as WOFF2 or WOFF (`WebFont`). See [docs/building.md](docs/building.md).
+*Two lines shaped by OneFont: Devanagari conjuncts, a reordered vowel sign and a reph, then connected right-to-left Arabic. Each glyph is an outline read from the font file and written as an SVG path by [a short C# program](docs/examples/ShapeToSvg/Program.cs); no rendering library is involved.*
 
-Not in this package: reading WOFF and WOFF2, color glyphs, hinting, vertical line layout (the shaping and metrics for a vertical column are here, see [docs/vertical.md](docs/vertical.md)), and drawing text. OneFont shapes; laying out lines and painting glyphs is up to you.
+## Why OneFont
 
-## Use
+Shaping turns text into the right glyphs in the right places (a *cluster* is the group of characters and glyphs that belong together, such as a consonant with its vowel sign). For Arabic, Devanagari, Thai and the like that means joining forms, reordering and positioning marks, which a character-to-glyph lookup gets wrong. In .NET the usual routes are HarfBuzzSharp, which wraps the native HarfBuzz library and needs its binary for every platform you ship (and is usually paired with SkiaSharp or FreeType for outlines), and SixLabors.Fonts, which is managed. OneFont is also managed, and it is one package with no dependencies:
 
-```csharp
-using OneFont;
+- **Nothing native.** Safe C#, no packages beyond .NET. It runs wherever .NET does, NativeAOT and trimmed builds included, with no per-platform binaries.
+- **Complex scripts.** Shaping uses the font's OpenType GSUB (glyph substitution) and GPOS (glyph positioning) tables, with dedicated shapers for Arabic (with Syriac and N'Ko), the Indic scripts, the Universal Shaping Engine ("USE", used for Khmer, Myanmar, Sinhala, Tibetan, Balinese, Javanese and more), Thai and Lao, plus Hebrew, Latin, Greek and Cyrillic, vertical text and variable fonts.
+- **The Unicode algorithms with it.** Bidirectional reordering, line-break opportunities, grapheme, word and sentence boundaries, and dictionary word breaking for Thai, Lao, Khmer and Burmese.
+- **Fonts out as well as in.** Cut a font down to the glyphs a document uses (to embed in a PDF, say), build a font from outlines, and write WOFF and WOFF2 (reading them is not supported).
+- **Hostile input is bounded.** Every read is bounds-checked and work is capped; damaged fonts raise `FontFormatException` or are ignored, and the public surface is fuzzed.
 
-FontFace arabic = FontFace.Load(File.ReadAllBytes("NotoSansArabic-Regular.ttf"));
+## Limits
 
-foreach (ShapedCluster cluster in TextShaping.ShapeRun("\u0627\u0644\u0633\u0644\u0627\u0645", arabic, rightToLeft: true))
-{
-    // Start and Length index the text; Advance and the glyphs' advances and offsets are in font units.
-    foreach (ShapedGlyph g in cluster.Glyphs)
-    {
-        GlyphOutline outline = arabic.GetOutline(g.GlyphId);
-        // outline.Write(sink, transform) replays move/line/quad/cubic segments.
-    }
-}
-
-// Mixed-direction paragraph: levels, then display order of the runs or clusters.
-byte[] levels = TextShaping.GetBidiLevels("abc \u05E9\u05DC\u05D5\u05DD def", TextDirection.Auto, out int paragraphLevel);
-int[] visual = TextShaping.GetVisualOrder(levels);
-
-// Where a line may end, and where a user-perceived character ends.
-LineBreakOpportunity[] breaks = TextSegmentation.GetLineBreakOpportunities("well-known words");
-int[] graphemes = TextSegmentation.GetGraphemeBoundaries("e\u0301a");
-int[] words = TextSegmentation.GetWordBoundaries("It's 3.5 o'clock.");
-LineBreakOpportunity[] thai = TextSegmentation.GetLineBreakOpportunities("\u0E09\u0E31\u0E19\u0E0A\u0E2D\u0E1A\u0E01\u0E34\u0E19", new LineBreakOptions { Dictionary = true });  // between the words of a Thai run
-int[] sentences = TextSegmentation.GetSentenceBoundaries("Hello there. How are you?");
-
-// A face chain shapes each cluster with the first face that has its character.
-var chain = new FontFallbackChain([latin, cjk]);
-IReadOnlyList<ShapedCluster> clusters = chain.ShapeRun("abc \u65E5\u672C");   // cluster.FaceIndex says which face
-```
-
-Sizes are never involved: advances, offsets and metrics are in the face's design units, so scale by `size / face.UnitsPerEm`. Features and language go in `ShapingOptions`:
-
-```csharp
-var options = new ShapingOptions { Language = "tr", Kerning = KerningMode.None };
-options.Features.Add(FontFeature.On("smcp"));
-TextShaping.ShapeRun("Small Caps", face, options: options);
-```
-
-Shaping many runs (a paragraph engine, a table) can reuse one result and allocate nothing per call:
-
-```csharp
-var run = new ShapedRun();
-TextShaping.ShapeRun("Small Caps", face, run, options: options);
-foreach (ShapedClusterRange cluster in run.Clusters)
-{
-    ReadOnlySpan<ShapedGlyph> glyphs = run.GlyphsOf(cluster);
-}
-```
-
-A run is one face, one direction and one paragraph's worth of text. Splitting a paragraph into runs (by bidi level, by face) and placing them on lines is the caller's job; `tests/OneFont.Tests/MiniLayout.cs` is a short worked example.
-
-More detail on the shaping rules, the limits, and where the output deliberately differs from SixLabors.Fonts is in [docs/shaping.md](docs/shaping.md).
+OneFont shapes text and gives you outlines. It does not rasterise or lay out lines: to put pixels on a screen, hand the outlines to a rasteriser, as the example above does with SVG. It does not draw colour glyphs (a colour-emoji font loads, and its character map, advances, metrics and shaping work, but its bitmap and SVG glyphs are not read), does not read WOFF or WOFF2 files (it only writes them), and does no hinting.
 
 ## Install
 
@@ -83,12 +30,35 @@ dotnet add package RecursiveAI.OneFont
 
 Targets `net10.0`. No runtime dependencies.
 
-## Quality
+## Shape some text
 
-- The shaper is compared with SixLabors.Fonts 2.1.3, used as a black box through its public API in the tests, on Latin, Greek, Cyrillic, Arabic, Hebrew and 17 complex scripts (1,042 cases); every difference is listed with its reason.
-- `LineBreakTest.txt`, `GraphemeBreakTest.txt`, `WordBreakTest.txt`, `SentenceBreakTest.txt`, `BidiTest.txt` and `BidiCharacterTest.txt` of Unicode 17 pass in full, and `UnicodeProperties.GetVerticalOrientation` equals `VerticalOrientation.txt` for every code point.
-- Hand-assembled GSUB and GPOS tables test every lookup type, format and flag.
-- A fuzz target (`fuzz/`) runs hostile fonts and text through the whole public surface under libFuzzer.
+```csharp
+using System;
+using System.IO;
+using OneFont;
+
+// Any .ttf, .otf or .ttc file; Noto Sans Devanagari is free from fonts.google.com/noto.
+FontFace face = FontFace.Load(File.ReadAllBytes("NotoSansDevanagari-Regular.ttf"));
+
+foreach (ShapedCluster cluster in TextShaping.ShapeRun("\u0915\u094D\u0937\u093F", face))   // क्षि
+{
+    foreach (ShapedGlyph g in cluster.Glyphs)
+    {
+        Console.WriteLine($"glyph {g.GlyphId}  advance {g.XAdvance}  offset {g.XOffset},{g.YOffset}");
+    }
+}
+```
+
+Four code points come back as two glyphs: the conjunct and the reordered vowel sign. Advances and offsets are in the font's design units (`face.UnitsPerEm`); scale by `size / face.UnitsPerEm`. `face.GetOutline(glyphId)` replays a glyph as move, line, quadratic and cubic segments.
+
+More: [what the package covers, with further examples](docs/usage.md) (right-to-left and bidi, fallback chains, features and language, subsetting, vertical text), [shaping rules and limits](docs/shaping.md), [segmentation](docs/segmentation.md), [glyph bounds](docs/glyphs.md), [building and subsetting fonts](docs/building.md), [vertical text](docs/vertical.md).
+
+## How it was checked
+
+- Shaping is compared with SixLabors.Fonts 2.1.3, used through its public API, on Latin, Greek, Cyrillic, Arabic, Hebrew and 17 complex scripts (1,042 cases); every difference is listed with its reason in [shaping.md](docs/shaping.md). Vertical text, variable fonts and Nastaliq Urdu are checked against HarfBuzz 15's output on the committed test fonts.
+- `LineBreakTest`, `GraphemeBreakTest`, `WordBreakTest`, `SentenceBreakTest`, `BidiTest` and `BidiCharacterTest` of Unicode 17 pass in full.
+- Built and packed fonts are loaded in a browser as `@font-face` and compared with the outlines OneFont reads back ([building.md](docs/building.md)).
+- A fuzz target runs hostile fonts and text through the whole public surface ([fuzz](fuzz/README.md)).
 
 ## Build and test
 
@@ -97,8 +67,8 @@ dotnet build
 dotnet test
 ```
 
-The test project needs nothing but the committed test data. `tools/` holds the generators for the Unicode tables and the scripts that cut the test fonts.
+The tests need only the committed test data.
 
 ## License
 
-`MIT OR Apache-2.0`, Copyright (c) Recursive AI, LLC. See `LICENSE-MIT`, `LICENSE-APACHE` and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+`MIT OR Apache-2.0`, Copyright (c) Recursive AI, LLC. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the data the package embeds.
