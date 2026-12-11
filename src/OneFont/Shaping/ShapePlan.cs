@@ -216,6 +216,19 @@ internal sealed class GenericShaper : ScriptShaper
 /// <summary>The lookups a request runs, in order: GSUB lookups per stage and the GPOS lookups.</summary>
 internal sealed class ShapePlan
 {
+    // What the plan was built for, so a cache can tell whether a request wants it.
+    public uint Script { get; private init; }
+
+    public uint Language { get; private init; }
+
+    public FeatureSet Features { get; private init; } = FeatureSet.Empty;
+
+    public ScriptShaper? Shaper { get; private init; }
+
+    public bool Rtl { get; private init; }
+
+    public bool Vertical { get; private init; }
+
     public PlannedLookup[][] Gsub { get; private init; } = [];
 
     public PlannedLookup[] Gpos { get; private init; } = [];
@@ -256,7 +269,7 @@ internal sealed class ShapePlan
             gpos = Flatten(one[0]);
         }
 
-        return new ShapePlan { Gsub = gsub, Gpos = gpos, HasGposKern = kern, HasRtlm = rtlm };
+        return new ShapePlan { Script = script, Language = language, Features = features, Shaper = shaper, Rtl = rtl, Vertical = vertical, Gsub = gsub, Gpos = gpos, HasGposKern = kern, HasRtlm = rtlm };
     }
 
     private const uint TagRvrn = 0x7276726E;
@@ -366,6 +379,10 @@ internal sealed class OtFace
 
     private readonly ConcurrentDictionary<(uint, uint, FeatureSet, ScriptShaper, bool, bool), ShapePlan> _plans = new();
 
+    // The plan the last call used: runs shaped one after another nearly always ask for the same plan, and comparing the plan's own
+    // key is much cheaper than hashing a new one. Plans carry their key, so switching plans never allocates.
+    private ShapePlan? _last;
+
     public OtFace(Dictionary<uint, ReadOnlyMemory<byte>> tables, int numGlyphs, float[]? coordinates = null)
     {
         NumGlyphs = numGlyphs;
@@ -396,9 +413,17 @@ internal sealed class OtFace
 
     public ShapePlan GetPlan(ScriptShaper shaper, uint script, uint language, FeatureSet features, bool rtl = false, bool vertical = false)
     {
+        ShapePlan? last = Volatile.Read(ref _last);
+        if (last is not null && last.Script == script && last.Language == language && last.Shaper == shaper && last.Rtl == rtl
+            && last.Vertical == vertical && (ReferenceEquals(last.Features, features) || last.Features.Equals(features)))
+        {
+            return last;
+        }
+
         var key = (script, language, features, shaper, rtl, vertical);
         if (_plans.TryGetValue(key, out ShapePlan? plan))
         {
+            Volatile.Write(ref _last, plan);
             return plan;
         }
 
@@ -409,6 +434,7 @@ internal sealed class OtFace
         }
 
         _plans[key] = plan;
+        Volatile.Write(ref _last, plan);
         return plan;
     }
 }

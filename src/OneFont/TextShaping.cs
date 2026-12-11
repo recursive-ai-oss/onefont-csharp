@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 using OneFont.Fonts;
 using OneFont.Shaping;
 using OneFont.Unicode;
@@ -229,10 +230,14 @@ public static partial class TextShaping
         FontData data = face.Data;
         ShapeScratch scratch = ShapeScratch.Current;
 
-        // Code points with the UTF-16 offset of the grapheme cluster each belongs to: marks and the like shape with their base.
-        byte[] starts = ArrayPool<byte>.Shared.Rent(length + 1);
-        int[] cps = ArrayPool<int>.Shared.Rent(length);
-        int[] cl = ArrayPool<int>.Shared.Rent(length);
+        // Code points with the UTF-16 offset of the grapheme cluster each belongs to: marks and the like shape with their base. Short
+        // runs (nearly every label) keep these on the stack.
+        byte[]? startsArray = null;
+        int[]? cpsArray = null;
+        int[]? clArray = null;
+        Span<byte> starts = length < StackRun ? stackalloc byte[StackRun] : (startsArray = ArrayPool<byte>.Shared.Rent(length + 1));
+        Span<int> cps = length < StackRun ? stackalloc int[StackRun] : (cpsArray = ArrayPool<int>.Shared.Rent(length));
+        Span<int> cl = length < StackRun ? stackalloc int[StackRun] : (clArray = ArrayPool<int>.Shared.Rent(length));
         try
         {
             Graphemes.Fill(text, starts);
@@ -246,14 +251,20 @@ public static partial class TextShaping
                 }
 
                 int cp;
-                if (char.IsHighSurrogate(text[i]) && i + 1 < length && char.IsLowSurrogate(text[i + 1]))
+                char c = text[i];
+                if (!char.IsSurrogate(c))
                 {
-                    cp = char.ConvertToUtf32(text[i], text[i + 1]);
+                    cp = c;
+                    i++;
+                }
+                else if (char.IsHighSurrogate(c) && i + 1 < length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    cp = char.ConvertToUtf32(c, text[i + 1]);
                     i += 2;
                 }
                 else
                 {
-                    cp = char.IsSurrogate(text[i]) ? 0xFFFD : text[i];
+                    cp = 0xFFFD;
                     i++;
                 }
 
@@ -263,22 +274,37 @@ public static partial class TextShaping
 
             List<ShapedRunGlyph> run = scratch.Run;
             run.Clear();
-            TextShaper.Shape(data, cps.AsSpan(0, n), cl.AsSpan(0, n), language, features, run, rightToLeft, ref script, forcedScript, vertical);
+            TextShaper.Shape(data, cps[..n], cl[..n], language, features, run, rightToLeft, ref script, forcedScript, vertical);
             AppendClusters(result, scratch, run, baseOffset, length, faceIndex);
         }
         finally
         {
             scratch.Run.Clear();
-            ArrayPool<byte>.Shared.Return(starts);
-            ArrayPool<int>.Shared.Return(cps);
-            ArrayPool<int>.Shared.Return(cl);
+            if (startsArray is not null)
+            {
+                ArrayPool<byte>.Shared.Return(startsArray);
+            }
+
+            if (cpsArray is not null)
+            {
+                ArrayPool<int>.Shared.Return(cpsArray);
+            }
+
+            if (clArray is not null)
+            {
+                ArrayPool<int>.Shared.Return(clArray);
+            }
         }
     }
 
+    // Runs shorter than this are prepared in stack space.
+    private const int StackRun = 256;
+
     // Groups the shaped glyphs by cluster, puts the clusters in logical order and appends them (and their glyphs) to the result.
-    internal static void AppendClusters(ShapedRun result, ShapeScratch scratch, List<ShapedRunGlyph> run, int baseOffset, int length, int faceIndex)
+    internal static void AppendClusters(ShapedRun result, ShapeScratch scratch, List<ShapedRunGlyph> runList, int baseOffset, int length, int faceIndex)
     {
-        int count = run.Count;
+        ReadOnlySpan<ShapedRunGlyph> run = CollectionsMarshal.AsSpan(runList);
+        int count = run.Length;
         int glyphBase = result.GlyphCount;
         int clusterBase = result.ClusterCount;
         if (count == 0)
@@ -312,7 +338,7 @@ public static partial class TextShaping
             bool missing = false;
             while (e < count && run[e].Cluster == c)
             {
-                ShapedRunGlyph r = run[e];
+                ref readonly ShapedRunGlyph r = ref run[e];
                 glyphs[glyphBase + e] = new ShapedGlyph(r.GlyphId, r.XAdvance, r.XOffset, r.YOffset, r.YAdvance);
                 origins[glyphBase + e] = new ShapedGlyphOrigin(r.CodePoint, baseOffset + r.Cluster, glyphBase + e);
                 advance += r.XAdvance;

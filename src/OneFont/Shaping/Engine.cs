@@ -108,11 +108,12 @@ internal sealed partial class Engine
     private void RunLookup(Lookup lk)
     {
         bool reverse = !_gpos && lk.Count > 0 && lk.Types[0] == 8;
+        bool filtered = lk.FirstGlyphs is not null;
         if (reverse)
         {
             for (int i = _buf.Count - 1; i >= 0 && !Exhausted; i--)
             {
-                if (i < _buf.Count && !Skip(i) && !Masked(i))
+                if (i < _buf.Count && !Skip(i) && !Masked(i) && !PassOver(lk, filtered, i))
                 {
                     TrySubtables(lk, i, out _);
                 }
@@ -124,8 +125,26 @@ internal sealed partial class Engine
         for (int i = 0; i < _buf.Count && !Exhausted;)
         {
             // A rule moves on past what it matched; only a deletion leaves the position where it was, and that shrinks the run.
-            i = !Skip(i) && !Masked(i) && TrySubtables(lk, i, out int next) ? next : i + 1;
+            i = !Skip(i) && !Masked(i) && !PassOver(lk, filtered, i) && TrySubtables(lk, i, out int next) ? next : i + 1;
         }
+    }
+
+    // True when no subtable of the lookup can start a match at the glyph, so trying them would only fail. The attempts are still
+    // charged to the work budget, so a run reaches the limit at the same glyph as it would by trying them.
+    private bool PassOver(Lookup lk, bool filtered, int i)
+    {
+        if (!filtered || lk.MayStartAt(_buf[i].Glyph))
+        {
+            return false;
+        }
+
+        _ops += lk.Count;
+        if (_ops > _maxOps)
+        {
+            Exhausted = true;
+        }
+
+        return true;
     }
 
     // A planned lookup with a mask only starts at glyphs that carry one of its bits; contexts and nested lookups are not masked.

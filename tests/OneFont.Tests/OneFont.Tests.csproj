@@ -29,6 +29,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The corpus digest the benchmark tool prints, compared here with the one recorded before shaping was sped up. -->
+    <Compile Include="../../bench/OneFont.Benchmarks/DigestTool.cs" Link="DigestTool.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/OneFont/OneFont.csproj" />
   </ItemGroup>
 
