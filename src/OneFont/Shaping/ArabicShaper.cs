@@ -47,7 +47,8 @@ internal sealed class ArabicShaper : ScriptShaper
     public override bool DefaultOn(uint tag) =>
         tag == Tag.Ccmp || tag == Tag.Locl || tag == TagIsol || tag == TagFina || tag == TagFin2 || tag == TagFin3 || tag == TagMedi
         || tag == TagMed2 || tag == TagInit || tag == Tag.Rlig || tag == Tag.Calt || tag == Tag.Liga || tag == Tag.Clig
-        || tag == Tag.Rclt || tag == TagMset || tag == Tag.Kern || tag == Tag.Mark || tag == Tag.Mkmk || tag == Tag.Curs;
+        || tag == Tag.Rclt || tag == TagMset || tag == Tag.Kern || tag == Tag.Mark || tag == Tag.Mkmk || tag == Tag.Curs
+        || tag == Tag.Dist;
 
     public override uint FeatureMask(uint tag)
     {

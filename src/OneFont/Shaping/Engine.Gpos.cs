@@ -316,10 +316,15 @@ internal sealed partial class Engine
         // advance shrinks by the same amount so what follows it is not displaced.
         if (_rtl)
         {
-            // Right to left: the first glyph sits to the right with its exit anchor on its left edge, and the second glyph's entry
-            // anchor is on its right edge. In display order the second glyph comes first and its advance reaches the first glyph's
-            // origin, so the anchors meet when that advance is the entry anchor less the exit anchor.
-            cur.XAdvance = entryX - exitX + cur.XOffset - prev.XOffset;
+            // Right to left: in display order the second glyph comes first, so the pen reaches the first glyph's origin after the
+            // second glyph's advance, which is the second glyph's entry anchor. The first glyph, drawn from the pen, is moved left by
+            // its exit anchor and its advance shortened by it, so the two anchors meet. A glyph in the middle of a chain is the second
+            // glyph of one pair and the first of the next, so it ends with its entry anchor less its exit anchor as its advance and
+            // an offset of minus its exit anchor. Booking the shift on the first glyph or on the second puts the anchors in the same
+            // place on screen; the first glyph is what the black-box reference does, and what makes the numbers comparable.
+            cur.XAdvance = entryX;
+            prev.XAdvance -= exitX;
+            prev.XOffset -= exitX;
         }
         else
         {

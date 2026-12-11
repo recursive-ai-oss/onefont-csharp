@@ -290,11 +290,13 @@ internal static class TextShaper
             scratch.GetEngine(true, gpos, layout.Gdef, buffer, face.NumGlyphs, textLength, rtl).Run(plan.Gpos);
         }
 
-        if (shaper.ZeroesGdefMarks && layout.Gdef is { HasGlyphClasses: true })
+        if (shaper.ZeroesGdefMarks)
         {
-            // A glyph the font's GDEF classes as a mark takes no room of its own, whatever its hmtx advance says: marks are placed
-            // by anchors, and a font that wants a spacing glyph classes it as a base (Microsoft's USE document makes the same
-            // point). Done after the lookups so a mark's attachment offset is computed from the zeroed advance.
+            // A glyph classed as a mark takes no room of its own, whatever its hmtx advance says: marks are placed by anchors, and a
+            // font that wants a spacing glyph classes it as a base (Microsoft's USE document makes the same point). The class comes
+            // from the font's GDEF table; a font without glyph classes gets them from the Unicode general category (Mn, Mc, Me), so
+            // a nonspacing mark such as U+0670 is zero-width there too. Done after the lookups so a mark's attachment offset is
+            // computed from the zeroed advance.
             for (int i = 0; i < count; i++)
             {
                 if (buffer[i].Class == Gdef.ClassMark)
