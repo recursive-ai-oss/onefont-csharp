@@ -210,7 +210,7 @@ internal sealed class GenericShaper : ScriptShaper
 
     public override bool DefaultOn(uint tag) =>
         tag == Tag.Ccmp || tag == Tag.Locl || tag == Tag.Rlig || tag == Tag.Liga || tag == Tag.Clig || tag == Tag.Calt
-        || tag == Tag.Rclt || tag == Tag.Kern || tag == Tag.Mark || tag == Tag.Mkmk || tag == Tag.Curs;
+        || tag == Tag.Rclt || tag == Tag.Kern || tag == Tag.Mark || tag == Tag.Mkmk || tag == Tag.Curs || tag == Tag.Dist;
 }
 
 /// <summary>The lookups a request runs, in order: GSUB lookups per stage and the GPOS lookups.</summary>

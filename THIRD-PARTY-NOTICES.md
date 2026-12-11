@@ -154,6 +154,10 @@ The Noto Project Authors, https://github.com/notofonts/<script>; Bengali Copyrig
 marks the tests need and have their hinting removed. The fonts are licensed under the SIL Open Font License 1.1; the license text is
 `tests/testdata/fonts/OFL.txt`. They are used only by the test and fuzz projects and are not part of the shipped package.
 
+## Noto Nastaliq Urdu (test data only)
+
+`tests/testdata/nastaliq/NotoNastaliqUrdu-Regular.ttf` is the unmodified Noto Nastaliq Urdu v4.000 Regular (Copyright 2022 The Noto Project Authors, https://github.com/notofonts/nastaliq), licensed under the SIL Open Font License 1.1 (`tests/testdata/nastaliq/OFL.txt`; no Reserved Font Name). It is used only by the test project and is not part of the shipped package.
+
 ## Variable-font test fonts (test data only)
 
 `tests/testdata/fonts/variable/` holds subsets of the variable fonts Newsreader (Copyright 2020 The Newsreader Project Authors, https://github.com/productiontype/Newsreader), Schibsted Grotesk (Copyright 2023 The Schibsted-Grotesk Project Authors, https://github.com/schibsted/schibsted-grotesk), Noto Sans (Copyright 2022 The Noto Project Authors, https://github.com/notofonts/latin-greek-cyrillic) and Noto Sans CJK JP (Copyright 2014-2021 Adobe), made with the recipes in `tests/testdata/fonts/variable/SOURCE.md`. None declares a Reserved Font Name for the subset. They are licensed under the SIL Open Font License 1.1 (`OFL-Newsreader.txt`, `OFL-SchibstedGrotesk.txt` and, for the Noto fonts, `OFL-Noto.txt`), are used only by the test and fuzz projects and are not part of the shipped package.
