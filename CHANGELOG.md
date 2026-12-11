@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-11
+
 - Fixed: the `dist` feature now runs by default in Arabic-script, Thai and other horizontal text (it already did in the Indic and Universal Shaping Engine shapers). Nastaliq fonts such as Noto Nastaliq Urdu keep their word and space adjustments there, so Urdu lines were laid out with spaces and word ends too wide.
 - Fixed: in right-to-left text a cursive attachment now puts the connection's shift on the glyph that leaves it (the later glyph's advance is its entry anchor, the earlier glyph moves left by its exit anchor), so advances and offsets in a chain of three or more connected glyphs equal HarfBuzz's. The glyphs end up in the same places on screen as before.
 - Fixed: in a font with no GDEF glyph classes, a combining mark (such as U+0670 ARABIC LETTER SUPERSCRIPT ALEF) is now zero-width after positioning, as it already was when GDEF classed it as a mark; it used to keep its `hmtx` advance and draw as a full letter.
@@ -90,6 +92,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - First version. Fonts: TrueType, OpenType with CFF outlines, TrueType Collections. Shaping: GSUB and GPOS with every lookup type and flag; Arabic, Indic, Universal Shaping Engine, Thai and Lao shapers. Unicode 17: bidi levels and order (UAX #9), line break opportunities (UAX #14), grapheme boundaries (UAX #29). Font fallback chain. Glyph outlines through a sink.
 - `TextShaping.ShapeRun` returns clusters that start at offset 0 and follow each other to the end of the text, even when the shaper drops characters (a joiner before an Indic letter).
 
+[1.9.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.9.0
 [1.8.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.8.0
 [1.7.0]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.7.0
 [1.7.0-preview.4]: https://github.com/recursive-ai-oss/onefont-csharp/releases/tag/v1.7.0-preview.4
