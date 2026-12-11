@@ -81,6 +81,64 @@ internal static class OtCommon
         return -1;
     }
 
+    /// <summary>
+    /// Sets the bit of every glyph the coverage table at <paramref name="cov"/> lists, in a 65536-bit set. Truncated tables throw like
+    /// <see cref="CoverageIndex"/>. Returns false when the table has more glyphs than <paramref name="budget"/> allows (which it uses up).
+    /// </summary>
+    public static bool AddCoverage(ReadOnlySpan<byte> d, int cov, ulong[] bits, ref long budget)
+    {
+        int fmt = Be.U16(d, cov);
+        int n = Be.U16(d, cov + 2);
+        if (fmt == 1)
+        {
+            if (cov + 4L + (2L * n) > d.Length)
+            {
+                throw Be.Truncated();
+            }
+
+            budget -= n;
+            for (int i = 0; i < n && budget >= 0; i++)
+            {
+                int g = Be.U16(d, cov + 4 + (2 * i));
+                bits[g >> 6] |= 1UL << (g & 63);
+            }
+
+            return budget >= 0;
+        }
+
+        if (fmt == 2)
+        {
+            if (cov + 4L + (6L * n) > d.Length)
+            {
+                throw Be.Truncated();
+            }
+
+            for (int i = 0; i < n; i++)
+            {
+                int p = cov + 4 + (6 * i);
+                int s = Be.U16(d, p);
+                int e = Be.U16(d, p + 2);
+                if (e < s)
+                {
+                    continue;
+                }
+
+                budget -= (e - s) + 1;
+                if (budget < 0)
+                {
+                    return false;
+                }
+
+                for (int g = s; g <= e; g++)
+                {
+                    bits[g >> 6] |= 1UL << (g & 63);
+                }
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>The class of <paramref name="glyph"/> in the class definition at <paramref name="cd"/>; 0 when absent or null.</summary>
     public static int ClassOf(ReadOnlySpan<byte> d, int cd, int glyph)
     {
@@ -225,7 +283,36 @@ internal sealed class Gdef
     }
 
     /// <summary>The GDEF class of a glyph, 0 when it has none or the class data is damaged.</summary>
-    public int GlyphClass(int glyph) => Read(ref _classBroken, _classDef, glyph);
+    public int GlyphClass(int glyph)
+    {
+        if (_classBroken)
+        {
+            return 0;
+        }
+
+        // Classes are remembered per glyph (stored plus one; zero means not looked up yet). A racing thread writes the same value.
+        if ((uint)glyph < 1U << 16)
+        {
+            byte[] cache = _classCache ??= new byte[1 << 16];
+            int cached = cache[glyph];
+            if (cached == 0)
+            {
+                int read = Read(ref _classBroken, _classDef, glyph);
+                if (read < 254 && !_classBroken)
+                {
+                    cache[glyph] = (byte)(read + 1);
+                }
+
+                return read;
+            }
+
+            return cached - 1;
+        }
+
+        return Read(ref _classBroken, _classDef, glyph);
+    }
+
+    private byte[]? _classCache;
 
     public int MarkAttachClass(int glyph) => Read(ref _attachBroken, _markAttachClassDef, glyph);
 

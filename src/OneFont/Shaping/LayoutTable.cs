@@ -5,12 +5,28 @@ namespace OneFont.Shaping;
 /// <summary>One lookup of a GSUB or GPOS table: its flags and the absolute offsets of its subtables (extension subtables resolved).</summary>
 internal sealed class Lookup
 {
-    public Lookup(int flags, int markSet, int[] offsets, byte[] types)
+    public Lookup(int flags, int markSet, int[] offsets, byte[] types, ulong[]? firstGlyphs = null)
     {
         Flags = flags;
         MarkSet = markSet;
         Offsets = offsets;
         Types = types;
+        FirstGlyphs = firstGlyphs;
+    }
+
+    /// <summary>
+    /// A bit set of every glyph some subtable of this lookup can start a match at (the first glyph's coverage), so a glyph outside it
+    /// can be passed over without trying each subtable. Null when the set could not be worked out (a damaged subtable, an enormous
+    /// coverage), in which case every glyph is tried.
+    /// </summary>
+    public ulong[]? FirstGlyphs { get; }
+
+    /// <summary>Whether a subtable could start a match at <paramref name="glyph"/>. Only meaningful when <see cref="FirstGlyphs"/> is not null.</summary>
+    public bool MayStartAt(int glyph)
+    {
+        ulong[] bits = FirstGlyphs!;
+        int word = glyph >> 6;
+        return (uint)word < (uint)bits.Length && (bits[word] & (1UL << (glyph & 63))) != 0;
     }
 
     public int Flags { get; }
@@ -285,7 +301,75 @@ internal sealed class LayoutTable
             types[s] = (byte)t;
         }
 
-        return new Lookup(flags, markSet, offsets, types);
+        return new Lookup(flags, markSet, offsets, types, BuildFirstGlyphs(d, IsGpos, offsets, types));
+    }
+
+    // The glyphs a lookup can start at: the union of the coverage of each subtable's first glyph. Any read that fails, or a union
+    // that would take too long to build, gives null so the engine goes on trying every glyph, as it would without the set.
+    private static ulong[]? BuildFirstGlyphs(ReadOnlySpan<byte> d, bool gpos, int[] offsets, byte[] types)
+    {
+        var bits = new ulong[1024];
+        long budget = 1L << 20;
+        try
+        {
+            for (int s = 0; s < offsets.Length; s++)
+            {
+                int type = types[s];
+                if (type == 0)
+                {
+                    continue;
+                }
+
+                int sub = offsets[s];
+                int cov = 0;
+                bool context = gpos ? type is 7 or 8 : type is 5 or 6;
+                if (!context)
+                {
+                    cov = OtCommon.Offset16(d, sub, sub + 2);
+                }
+                else
+                {
+                    bool chained = gpos ? type == 8 : type == 6;
+                    int format = Be.U16(d, sub);
+                    if (format is 1 or 2)
+                    {
+                        cov = OtCommon.Offset16(d, sub, sub + 2);
+                    }
+                    else if (format == 3)
+                    {
+                        int inCount;
+                        int inArr;
+                        if (chained)
+                        {
+                            int p = sub + 4 + (2 * Be.U16(d, sub + 2));
+                            inCount = Be.U16(d, p);
+                            inArr = p + 2;
+                        }
+                        else
+                        {
+                            inCount = Be.U16(d, sub + 2);
+                            inArr = sub + 6;
+                        }
+
+                        if (inCount > 0)
+                        {
+                            cov = OtCommon.Offset16(d, sub, inArr);
+                        }
+                    }
+                }
+
+                if (cov != 0 && !OtCommon.AddCoverage(d, cov, bits, ref budget))
+                {
+                    return null;
+                }
+            }
+        }
+        catch (FontFormatException)
+        {
+            return null;
+        }
+
+        return bits;
     }
 
     /// <summary>

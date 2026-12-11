@@ -72,6 +72,33 @@ internal static class Graphemes
     {
         starts = starts[..(text.Length + 1)];
         starts.Clear();
+
+        // Below U+0300 no character extends or joins another: a cluster is one character, except that LF follows CR inside it (UAX #29
+        // rules GB3 to GB5), so text made only of such characters needs no property lookups.
+        bool simple = true;
+        foreach (char ch in text)
+        {
+            if (ch >= '\u0300')
+            {
+                simple = false;
+                break;
+            }
+        }
+
+        if (simple)
+        {
+            starts.Fill(1);
+            for (int k = 1; k < text.Length; k++)
+            {
+                if (text[k] == '\n' && text[k - 1] == '\r')
+                {
+                    starts[k] = 0;
+                }
+            }
+
+            return;
+        }
+
         int i = 0;
         while (i < text.Length)
         {

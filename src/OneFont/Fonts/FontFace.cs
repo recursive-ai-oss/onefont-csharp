@@ -354,7 +354,28 @@ internal sealed class FontData
     public bool TryGetTable(uint tag, out ReadOnlyMemory<byte> table) => _tables.TryGetValue(tag, out table);
 
     /// <summary>The glyph for a code point; 0 (.notdef) when the font lacks it.</summary>
-    public int GetGlyphIndex(int codePoint) => _cmap.Lookup(codePoint);
+    public int GetGlyphIndex(int codePoint)
+    {
+        // Latin-1 is nearly all of what a user interface sets; its glyphs are remembered (stored plus one, so zero means not looked up
+        // yet). A racing thread writes the same value, and an int write is atomic.
+        if ((uint)codePoint < (uint)LatinCache)
+        {
+            int[] cache = _latinGlyphs ??= new int[LatinCache];
+            int glyph = cache[codePoint] - 1;
+            if (glyph < 0)
+            {
+                glyph = _cmap.Lookup(codePoint);
+                cache[codePoint] = glyph + 1;
+            }
+
+            return glyph;
+        }
+
+        return _cmap.Lookup(codePoint);
+    }
+
+    private const int LatinCache = 256;
+    private int[]? _latinGlyphs;
 
     /// <summary>Advance width in font units.</summary>
     public int GetAdvance(int glyph)

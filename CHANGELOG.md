@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Faster shaping of short runs, with the same glyphs, clusters, advances and offsets: a lookup now remembers the glyphs any of its subtables can start at, so glyphs it cannot touch are passed over without trying each subtable (the work budget is charged as before); the last shape plan is reused without hashing; Latin-1 character-map results and GDEF glyph classes are remembered per face; runs under 256 characters prepare their code points on the stack; text below U+0300 finds its grapheme clusters without property lookups. In a benchmark of 20000 different labels ("Item number N") this takes about 5.7 µs per string to about 1.1 µs in a full-size Latin font, and a mixed Latin, Arabic and Devanagari paragraph set runs about nine times faster. `bench/OneFont.Benchmarks` gains `digest` and `distinct` modes, and a test compares the shaped output of every test font over a text corpus with a digest recorded before the change.
+
 ## [1.9.0] - 2026-12-11
 
 - Fixed: the `dist` feature now runs by default in Arabic-script, Thai and other horizontal text (it already did in the Indic and Universal Shaping Engine shapers). Nastaliq fonts such as Noto Nastaliq Urdu keep their word and space adjustments there, so Urdu lines were laid out with spaces and word ends too wide.
