@@ -1,6 +1,8 @@
 # OneFont
 
-A font and text-shaping library for .NET written entirely in C#, with no native dependencies. It loads TrueType, OpenType (CFF) and TrueType Collection fonts, shapes text with OpenType GSUB and GPOS (Latin, Arabic, Hebrew, Indic and Southeast Asian scripts, and more), returns glyph outlines, implements the Unicode bidirectional, line-break and segmentation algorithms, and subsets and builds fonts.
+Font loading, OpenType text shaping and subsetting for .NET in pure C#, with no native dependencies.
+
+[![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OneFont)](https://www.nuget.org/packages/RecursiveAI.OneFont) A stable 1.x release on nuget.org (1.9.0). It also returns glyph outlines and implements the Unicode bidirectional, line-break and text-segmentation algorithms.
 
 ![Devanagari and Arabic shaped by OneFont and drawn from its glyph outlines](docs/img/shaping.png)
 
@@ -8,17 +10,17 @@ A font and text-shaping library for .NET written entirely in C#, with no native 
 
 ## Why OneFont
 
-Shaping turns text into the right glyphs in the right places. For Arabic, Devanagari, Thai and the like that means joining forms, reordering and positioning marks, which a character-to-glyph lookup gets wrong. In .NET the usual routes are HarfBuzzSharp, which wraps the native HarfBuzz library and needs its binary for every platform you ship (and is usually paired with SkiaSharp or FreeType for outlines), and SixLabors.Fonts, which is managed. OneFont is also managed, and it is one package with no dependencies:
+Shaping turns text into the right glyphs in the right places (a *cluster* is the group of characters and glyphs that belong together, such as a consonant with its vowel sign). For Arabic, Devanagari, Thai and the like that means joining forms, reordering and positioning marks, which a character-to-glyph lookup gets wrong. In .NET the usual routes are HarfBuzzSharp, which wraps the native HarfBuzz library and needs its binary for every platform you ship (and is usually paired with SkiaSharp or FreeType for outlines), and SixLabors.Fonts, which is managed. OneFont is also managed, and it is one package with no dependencies:
 
 - **Nothing native.** Safe C#, no packages beyond .NET. It runs wherever .NET does, NativeAOT and trimmed builds included, with no per-platform binaries.
-- **Complex scripts.** Arabic (with Syriac and N'Ko), Hebrew, the Indic scripts, the Universal Shaping Engine scripts (Khmer, Myanmar, Sinhala, Tibetan, Balinese, Javanese and more), Thai and Lao, vertical text and variable fonts.
+- **Complex scripts.** Shaping uses the font's OpenType GSUB (glyph substitution) and GPOS (glyph positioning) tables, with dedicated shapers for Arabic (with Syriac and N'Ko), the Indic scripts, the Universal Shaping Engine ("USE", used for Khmer, Myanmar, Sinhala, Tibetan, Balinese, Javanese and more), Thai and Lao, plus Hebrew, Latin, Greek and Cyrillic, vertical text and variable fonts.
 - **The Unicode algorithms with it.** Bidirectional reordering, line-break opportunities, grapheme, word and sentence boundaries, and dictionary word breaking for Thai, Lao, Khmer and Burmese.
-- **Fonts out as well as in.** Cut a font down to the glyphs a document uses (to embed in a PDF, say), build a font from outlines, and write WOFF or WOFF2.
+- **Fonts out as well as in.** Cut a font down to the glyphs a document uses (to embed in a PDF, say), build a font from outlines, and write WOFF and WOFF2 (reading them is not supported).
 - **Hostile input is bounded.** Every read is bounds-checked and work is capped; damaged fonts raise `FontFormatException` or are ignored, and the public surface is fuzzed.
 
 ## Limits
 
-OneFont shapes text and gives you outlines. It does not rasterise or lay out lines: to put pixels on a screen, hand the outlines to a rasteriser, as the example above does with SVG. It does not draw colour glyphs (a colour-emoji font loads, and its character map, advances, metrics and shaping work, but its bitmap and SVG glyphs are not read), does not read WOFF or WOFF2, and does no hinting.
+OneFont shapes text and gives you outlines. It does not rasterise or lay out lines: to put pixels on a screen, hand the outlines to a rasteriser, as the example above does with SVG. It does not draw colour glyphs (a colour-emoji font loads, and its character map, advances, metrics and shaping work, but its bitmap and SVG glyphs are not read), does not read WOFF or WOFF2 files (it only writes them), and does no hinting.
 
 ## Install
 
@@ -31,8 +33,11 @@ Targets `net10.0`. No runtime dependencies.
 ## Shape some text
 
 ```csharp
+using System;
+using System.IO;
 using OneFont;
 
+// Any .ttf, .otf or .ttc file; Noto Sans Devanagari is free from fonts.google.com/noto.
 FontFace face = FontFace.Load(File.ReadAllBytes("NotoSansDevanagari-Regular.ttf"));
 
 foreach (ShapedCluster cluster in TextShaping.ShapeRun("\u0915\u094D\u0937\u093F", face))   // क्षि

@@ -4,7 +4,7 @@
     <AssemblyName>$(LibName)</AssemblyName>
     <RootNamespace>$(LibName)</RootNamespace>
     <PackageId>$(PackagePrefix)$(LibName)</PackageId>
-    <Description>A font and text-shaping library for .NET written entirely in C#, with no native dependencies. It loads TrueType, OpenType (CFF) and TrueType Collection fonts, shapes text with OpenType GSUB and GPOS (Latin, Arabic, Hebrew, Indic and Southeast Asian scripts, and more), returns glyph outlines, implements the Unicode bidirectional, line-break and segmentation algorithms, and subsets and builds fonts.</Description>
+    <Description>Font loading, OpenType text shaping and subsetting for .NET in pure C#, with no native dependencies. It shapes Arabic, Indic, Southeast Asian and other complex scripts with OpenType GSUB and GPOS, returns glyph outlines, and implements the Unicode bidirectional, line-break and segmentation algorithms.</Description>
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
