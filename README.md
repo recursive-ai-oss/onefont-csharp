@@ -1,5 +1,7 @@
 # OneFont
 
+[Website](https://recursiveai.org/onefont/) · [Docs](https://recursiveai.org/onefont/docs/) · [Cookbook](https://recursiveai.org/onefont/cookbook/)
+
 Font loading, OpenType text shaping and subsetting for .NET in pure C#, with no native dependencies.
 
 [![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OneFont)](https://www.nuget.org/packages/RecursiveAI.OneFont) A stable 1.x release on nuget.org (1.10.0). It also returns glyph outlines and implements the Unicode bidirectional, line-break and text-segmentation algorithms.
