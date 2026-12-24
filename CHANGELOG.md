@@ -6,7 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- **Apple's `morx` table.** Fonts with `morx` are shaped through it: rearrangement, contextual, ligature, noncontextual and insertion subtables, with `ShapingOptions.Features` mapped to Apple's feature types. Thai in Thonburi combines its vowels and tone marks instead of drawing them apart, ligatures such as "fi" form in Apple's Latin fonts, and Apple's Arabic and Indic fonts get their forms. `kerx` positioning is not read yet.
+- **Apple's `morx` table.** Fonts with `morx` are shaped through it: rearrangement, contextual, ligature, noncontextual and insertion subtables, with `ShapingOptions.Features` mapped to Apple's feature types. Thai in Thonburi combines its vowels and tone marks instead of drawing them apart, ligatures such as "fi" form in Apple's Latin fonts, and Apple's Arabic and Indic fonts get their forms.
+- **Positioning in Apple's fonts.** On a face with `morx`: the `kerx` table (formats 0, 1, 2, 4 and 6, with `ankr`), which takes the place of `GPOS`, and Apple's version 1.0 `kern` table (formats 0 to 3). Marks and kerning lie where macOS puts them.
+- **Arabic and Hebrew marks on a face with `morx`** are prepared as macOS does it: hamza and madda composed, shadda ahead of the vowels, Hebrew points in Apple's order and, in fonts that cannot position them, composed into presentation forms.
 
 ### Changed
 
