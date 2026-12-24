@@ -191,7 +191,7 @@ internal sealed partial class Engine
         long tried = 0;
         for (int k = 0; k < count; k++)
         {
-            if (_ops + (++tried >> 2) > _maxOps)
+            if (_extra + (++tried >> 2) > _maxOps)
             {
                 break;
             }

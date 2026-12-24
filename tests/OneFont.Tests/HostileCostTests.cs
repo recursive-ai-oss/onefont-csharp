@@ -82,10 +82,27 @@ public class HostileCostTests
     }
 
     [Fact]
+    public void GlyphsSkippedThroughAMarkFilteringSetAreCounted()
+    {
+        // 8,000 lookups that skip every mark their set does not list (glyph 2 is such a mark), then the marker.
+        byte[] gdef = LayoutFont.Gdef([(1, 1, 1), (2, 2, 3)], markSets: [[9]]);
+        var body = new Bytes().U16(1, 0x10, 1, 10, 0).U16(1, 6, 1).Add(LayoutFont.Coverage(9));
+        FontData face = LayoutFont.Face(LayoutFont.Font(Advances, gdef, SharedLookups(8000, body, Marker())));
+        var output = new List<ShapedRunGlyph>();
+
+        // 'A' followed by marks: the walk over them for 8,000 lookups passes 2^28 only because each asks the set.
+        TextShaper.ShapeGlyphs(face, [1, .. Enumerable.Repeat(2, 10_000)], 0, FeatureSet.Empty, output);
+        Assert.Equal(1, output[0].GlyphId);
+        output.Clear();
+        TextShaper.ShapeGlyphs(face, [1, .. Enumerable.Repeat(2, 100)], 0, FeatureSet.Empty, output);
+        Assert.Equal(2, output[0].GlyphId);
+    }
+
+    [Fact]
     public void RunsOfOneCallShareOneBudget()
     {
         // 30,000 subtables that do not cover the glyph in front of the one that does: each 'A' costs 30,000 steps.
-        byte[] other = new Blob().U16(1).Ref(Blob.Cov(9)).U16(1).Build();
+        byte[] other = new Blob().U16(3).Ref(Blob.Cov(1)).U16(1).Build();
         byte[] match = new Blob().U16(1).Ref(Blob.Cov(1)).U16(1).Build();
         var body = new Bytes().U16(1, 0, 30000);
         for (int i = 0; i < 30000; i++)
@@ -97,7 +114,29 @@ public class HostileCostTests
         IReadOnlyList<ShapedCluster> clusters = TextShaping.ShapeRun(string.Concat(Enumerable.Repeat("A\u03B1", 5000)), face);
         Assert.Equal(2, clusters[0].Glyphs[0].GlyphId);
         Assert.Equal(1, clusters[^2].Glyphs[0].GlyphId);
-        Assert.InRange(ShapeScratch.Current.Budget.GsubWork, 1, ShapeBudget.MaxWork + 100_000);
+        Assert.InRange(ShapeScratch.Current.Budget.GsubWork, 1, ShapeBudget.MinWork + 100_000);
+    }
+
+    [Fact]
+    public void ALongCallOfManyRunsShapesAsItsPiecesDo()
+    {
+        // 200 subtables are tried for each 'A': 80 million attempts over this text, more than 2^26.
+        byte[] other = new Blob().U16(3).Ref(Blob.Cov(1)).U16(1).Build();
+        byte[] match = new Blob().U16(1).Ref(Blob.Cov(1)).U16(1).Build();
+        var body = new Bytes().U16(1, 0, 200);
+        for (int i = 0; i < 200; i++)
+        {
+            body.U16(i < 199 ? 406 : 406 + other.Length);
+        }
+
+        FontFace face = FontFace.Load(LayoutFont.Font(Advances, null, SharedLookups(1, body.Add(other).Add(match))));
+        string piece = string.Concat(Enumerable.Repeat("A\u03B1", 1000));
+        string text = string.Concat(Enumerable.Repeat(piece, 400));
+        var run = new ShapedRun();
+        TextShaping.ShapeRun(piece, face, run);
+        int[] expected = [.. run.Glyphs.ToArray().Select(g => g.GlyphId)];
+        TextShaping.ShapeRun(text, face, run);
+        Assert.Equal(Enumerable.Repeat(expected, 400).SelectMany(g => g), run.Glyphs.ToArray().Select(g => g.GlyphId));
     }
 
     [Fact]
@@ -230,8 +269,10 @@ public class HostileCostTests
     }
 
     // A GSUB whose one feature lists `count` lookups that all point at the same lookup table.
-    private static byte[] SharedLookups(int count, Bytes lookup)
+    private static byte[] SharedLookups(int count, Bytes lookup, LookupSpec? then = null)
     {
+        int shared = count;
+        count += then is null ? 0 : 1;
         var scripts = new Bytes().U16(1).Add(LayoutFont.Tag("DFLT")).U16(8).U16(4, 0).U16(0, 0xFFFF, 1, 0);
         var features = new Bytes().U16(1).Add(LayoutFont.Tag("ccmp")).U16(8).U16(0, count);
         for (int i = 0; i < count; i++)
@@ -242,10 +283,10 @@ public class HostileCostTests
         var list = new Bytes().U16(count);
         for (int i = 0; i < count; i++)
         {
-            list.U16(2 + (2 * count));
+            list.U16(i < shared ? 2 + (2 * count) : 2 + (2 * count) + lookup.Length);
         }
 
         int featureAt = 10 + scripts.Length;
-        return new Bytes().U16(1, 0, 10, featureAt, featureAt + features.Length).Add(scripts).Add(features).Add(list).Add(lookup);
+        return new Bytes().U16(1, 0, 10, featureAt, featureAt + features.Length).Add(scripts).Add(features).Add(list).Add(lookup).Add(then is null ? [] : new Bytes().U16(then.Type, then.Flags, 1, 8).Add(then.Subtables[0]));
     }
 }

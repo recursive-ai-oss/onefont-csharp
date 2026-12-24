@@ -9,7 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 Small fonts could make shaping run for minutes or take gigabytes. Text in real fonts shapes exactly as before.
 
 - Ligature entries that cannot match, context rules and lookup records that change nothing, stretches of ignored glyphs and variation deltas over very many regions now count against the work budget.
-- The work and growth budgets are now sums over one call. A text of many short runs (alternating scripts or fallback faces) no longer gets a fresh budget and a fresh growth allowance for every run.
+- A subtable that cannot start at a glyph is passed over without being tried, which makes some fonts (Noto Serif Tibetan) shape several times faster.
+- The work and growth budgets are now sums over one call, growing with the length of long text. A text of many short runs (alternating scripts or fallback faces) no longer gets a fresh budget and a fresh growth allowance for every run.
 - Very large numbers of lookups, and layout tables that point many lookups, features or feature variation records at the same data, are read and run within limits.
 - A long stack of combining marks on one base, and a long run of signs in one Indic syllable, took time quadratic in its length.
 - A variation selector no longer keeps a ligature from forming: `3 U+FE0F U+20E3` gives the keycap glyph, as `3 U+20E3` does.

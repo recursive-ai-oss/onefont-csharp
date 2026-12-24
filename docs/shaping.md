@@ -18,11 +18,13 @@ Code points go through the font's character map, then GSUB substitutions, then G
 
   | Bound | Value |
   |---|---|
-  | Work of one table (GSUB or GPOS, counted apart) on one run | 65,536 + (1,024 + the lookups in the plan, at most 2,048) per character, at most 2^26 |
-  | Work of one table in one call, all runs together | 2^26 |
-  | Glyphs walked over by one table's lookups in one call (each lookup costs the run's glyphs plus 8) | 2^28 |
+  | Subtable attempts of one table (GSUB or GPOS, counted apart) on one run | 65,536 + (1,024 + the lookups in the plan, at most 2,048) per character, at most the larger of 2^26 and 128 per character |
+  | Other work of one table on one run (below) | the same amount, counted apart |
+  | Subtable attempts of one table in one call, all runs together | 256 per character, and never less than 2^26 |
+  | Other work of one table in one call | 128 per character, and never less than 2^26 |
+  | Glyphs walked over by one table's lookups in one call (each lookup costs the run's glyphs plus 8, and 4 more for each mark it looks up in a mark filtering set or attachment class) | 384 per character, and never less than 2^28 |
   | Glyphs one run may grow to | 8 per character plus 256 |
-  | Glyphs one call may add | 7 per character plus 256, at most the larger of 2^20 and the text length |
+  | Glyphs one call may add | 7 per character plus 256, at most the larger of 2^20 and twice the text length |
   | Nesting of context lookups | 6 |
   | Lookups one plan runs per table (the lowest indices) | 8,192 |
   | Lookup indices read from feature tables for one plan | 2^18 |
@@ -30,7 +32,7 @@ Code points go through the font's character map, then GSUB substitutions, then G
   | Subtables listed by the lookups of one table | 2^18; lookups past it, by index, are not applied |
   | Glyphs in one syllable that is still reordered | 256 |
 
-  One unit of work is one subtable tried. A subtable that fails to read counts as 2,048, one of a type the engine cannot use as 1. Also counted: four ligature entries or components compared, one unit; four glyphs of a context rule compared, one unit; each context rule or lookup record past the eighth, one unit; four ignored glyphs stepped over at once, one unit; four glyphs a multiple substitution reads, one unit; 64 glyph records moved by an edit, one unit; sixteen region axes of a variation delta, one unit. Questions a syllable shaper asks the font (would this feature change these two glyphs) are charged to the GSUB call sum. Inserting and deleting glyphs inside a run costs time in proportion to the distance from the previous edit, not to the length of the run.
+  A subtable tried is one attempt. A subtable that fails to read counts as 2,048, one of a type the engine cannot use as 1. A lookup passed over because no subtable can start at the glyph counts its subtables against the run and 1 against the call. A subtable passed over because it cannot start at the glyph counts 1 against the run and an eighth against the call. Other work, in units: four ligature entries or components compared, one; four glyphs of a context rule compared, one; each context rule or lookup record past the 64th, one; four ignored glyphs stepped over at once, one; four glyphs a multiple substitution reads, one; 64 glyph records moved by an edit, one; sixteen region axes of a variation delta, one. Questions a syllable shaper asks the font (would this feature change these two glyphs) are charged to the GSUB call sum. Inserting and deleting glyphs inside a run costs time in proportion to the distance from the previous edit, not to the length of the run.
 
 Not done: canonical reordering and composition of combining marks (a mark sequence is shaped as typed; the font's own `ccmp` handles the compositions it has), contour-point anchors, feature ranges inside a string, Apple `morx`/`kerx` layout, and the GSUB/GPOS FeatureVariations table.
 

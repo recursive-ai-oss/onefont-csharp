@@ -99,7 +99,7 @@ internal static class SyllableSupport
         // Each question costs the run it takes to answer it, also when the answer is remembered, so the result of a call does not
         // depend on what was shaped before it. A call that has spent its work hears "no".
         ShapeBudget call = ShapeScratch.Current.Budget;
-        if (call.GsubWork >= ShapeBudget.MaxWork)
+        if (call.GsubWork >= call.MaxWork)
         {
             return false;
         }

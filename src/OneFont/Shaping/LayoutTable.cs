@@ -5,8 +5,12 @@ namespace OneFont.Shaping;
 /// <summary>One lookup of a GSUB or GPOS table: its flags and the absolute offsets of its subtables (extension subtables resolved).</summary>
 internal sealed class Lookup
 {
-    public Lookup(int flags, int markSet, int[] offsets, byte[] types, ulong[]? firstGlyphs = null)
+    // Two words per subtable: a bit for each value of the low six bits, and of the next six, of the glyphs it can start at.
+    private readonly ulong[]? _digests;
+
+    public Lookup(int flags, int markSet, int[] offsets, byte[] types, ulong[]? firstGlyphs = null, ulong[]? digests = null)
     {
+        _digests = digests;
         Flags = flags;
         MarkSet = markSet;
         Offsets = offsets;
@@ -27,6 +31,30 @@ internal sealed class Lookup
         ulong[] bits = FirstGlyphs!;
         int word = glyph >> 6;
         return (uint)word < (uint)bits.Length && (bits[word] & (1UL << (glyph & 63))) != 0;
+    }
+
+    /// <summary>
+    /// The first subtable from <paramref name="s"/> on that may start at <paramref name="glyph"/>, or <see cref="Count"/>; the ones passed
+    /// over certainly cannot.
+    /// </summary>
+    public int NextSubtable(int s, int glyph)
+    {
+        ulong[]? digests = _digests;
+        if (digests is null)
+        {
+            return s;
+        }
+
+        ulong low = 1UL << (glyph & 63), high = 1UL << ((glyph >> 6) & 63);
+        for (int k = 2 * s; k + 1 < digests.Length; k += 2)
+        {
+            if ((digests[k] & low) != 0 && (digests[k + 1] & high) != 0)
+            {
+                return k >> 1;
+            }
+        }
+
+        return Count;
     }
 
     public int Flags { get; }
@@ -345,12 +373,15 @@ internal sealed class LayoutTable
             types[s] = (byte)t;
         }
 
-        return new Lookup(flags, markSet, offsets, types, BuildFirstGlyphs(d, IsGpos, offsets, types, ref _coverageBudget));
+        // A lookup of one subtable is filtered by its first-glyph set alone.
+        ulong[]? digests = count > 1 ? new ulong[2 * count] : null;
+        ulong[]? first = BuildFirstGlyphs(d, IsGpos, offsets, types, digests, ref _coverageBudget);
+        return new Lookup(flags, markSet, offsets, types, first, first is null ? null : digests);
     }
 
     // The glyphs a lookup can start at: the union of the coverage of each subtable's first glyph. Any read that fails, or a union
     // that would take too long to build, gives null so the engine goes on trying every glyph, as it would without the set.
-    private static ulong[]? BuildFirstGlyphs(ReadOnlySpan<byte> d, bool gpos, int[] offsets, byte[] types, ref long budget)
+    private static ulong[]? BuildFirstGlyphs(ReadOnlySpan<byte> d, bool gpos, int[] offsets, byte[] types, ulong[]? digests, ref long budget)
     {
         if (budget <= 0)
         {
@@ -408,9 +439,20 @@ internal sealed class LayoutTable
                     }
                 }
 
-                if (cov != 0 && !OtCommon.AddCoverage(d, cov, bits, ref budget))
+                ulong low = ulong.MaxValue, high = ulong.MaxValue;
+                if (cov != 0)
                 {
-                    return null;
+                    low = high = 0;
+                    if (!OtCommon.AddCoverage(d, cov, bits, ref budget, ref low, ref high))
+                    {
+                        return null;
+                    }
+                }
+
+                if (digests is not null)
+                {
+                    digests[2 * s] = low;
+                    digests[(2 * s) + 1] = high;
                 }
             }
         }

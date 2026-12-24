@@ -85,7 +85,7 @@ internal static class OtCommon
     /// Sets the bit of every glyph the coverage table at <paramref name="cov"/> lists, in a 65536-bit set. Truncated tables throw like
     /// <see cref="CoverageIndex"/>. Returns false when the table has more glyphs than <paramref name="budget"/> allows (which it uses up).
     /// </summary>
-    public static bool AddCoverage(ReadOnlySpan<byte> d, int cov, ulong[] bits, ref long budget)
+    public static bool AddCoverage(ReadOnlySpan<byte> d, int cov, ulong[] bits, ref long budget, ref ulong low, ref ulong high)
     {
         int fmt = Be.U16(d, cov);
         int n = Be.U16(d, cov + 2);
@@ -101,6 +101,8 @@ internal static class OtCommon
             {
                 int g = Be.U16(d, cov + 4 + (2 * i));
                 bits[g >> 6] |= 1UL << (g & 63);
+                low |= 1UL << (g & 63);
+                high |= 1UL << ((g >> 6) & 63);
             }
 
             return budget >= 0;
@@ -133,6 +135,8 @@ internal static class OtCommon
                 for (int g = s; g <= e; g++)
                 {
                     bits[g >> 6] |= 1UL << (g & 63);
+                    low |= 1UL << (g & 63);
+                    high |= 1UL << ((g >> 6) & 63);
                 }
             }
 
@@ -317,7 +321,26 @@ internal sealed class Gdef
 
     private byte[]? _classCache;
 
-    public int MarkAttachClass(int glyph) => Read(ref _attachBroken, _markAttachClassDef, glyph);
+    // Answers of the two searches lookup flags make for every mark, a slot per low bits of glyph and set. A slot holds the key
+    // it answers for, so a racing writer only ever leaves a whole, right answer.
+    private const int Slots = 1 << 12;
+    private long[]? _markSetCache;
+    private long[]? _attachCache;
+
+    public int MarkAttachClass(int glyph)
+    {
+        long[] cache = _attachCache ??= new long[Slots];
+        long key = (long)(glyph + 1) << 16;
+        long held = Volatile.Read(ref cache[glyph & (Slots - 1)]);
+        if ((held & ~0xFFFFL) == key)
+        {
+            return (int)(held & 0xFFFF);
+        }
+
+        int read = Read(ref _attachBroken, _markAttachClassDef, glyph);
+        Volatile.Write(ref cache[glyph & (Slots - 1)], key | (uint)(read & 0xFFFF));
+        return read;
+    }
 
     public bool InMarkSet(int set, int glyph)
     {
@@ -326,14 +349,27 @@ internal sealed class Gdef
             return false;
         }
 
+        long[] cache = _markSetCache ??= new long[Slots];
+        int slot = (glyph ^ (set << 6)) & (Slots - 1);
+        long key = ((((long)set << 32) | (uint)glyph) + 1) << 1;
+        long held = Volatile.Read(ref cache[slot]);
+        if ((held & ~1L) == key)
+        {
+            return (held & 1) != 0;
+        }
+
+        bool found;
         try
         {
-            return OtCommon.CoverageIndex(_data.Span, _markSets[set], glyph) >= 0;
+            found = OtCommon.CoverageIndex(_data.Span, _markSets[set], glyph) >= 0;
         }
         catch (FontFormatException)
         {
-            return false;
+            found = false;
         }
+
+        Volatile.Write(ref cache[slot], key | (found ? 1L : 0L));
+        return found;
     }
 
     // Damaged class data reads as "no class" from the first failure on, without paying for an exception per glyph.
