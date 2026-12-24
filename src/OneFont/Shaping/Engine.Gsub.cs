@@ -189,7 +189,6 @@ internal sealed partial class Engine
 
         // Entries tried and components compared; four of them are one unit of work, so ordinary sets cost next to nothing.
         long tried = 0;
-        long most = (4 * (_maxOps - _extra)) + 3;
 
         // The glyph after this one, found when first needed. Most entries of a set end there, so they are turned away without
         // looking for it again; a variation selector there is looked past below.
@@ -197,7 +196,8 @@ internal sealed partial class Engine
         bool selectorNext = false;
         for (int k = 0; k < count; k++)
         {
-            if (++tried > most)
+            // _extra is read afresh: matching an entry may step over long stretches of ignored glyphs, which add to it.
+            if (_extra + (++tried >> 2) > _maxOps)
             {
                 break;
             }

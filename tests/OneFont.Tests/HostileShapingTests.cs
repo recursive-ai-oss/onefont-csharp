@@ -52,6 +52,30 @@ public class HostileShapingTests
     }
 
     [Fact]
+    public void IgnoredGlyphsWalkedForALaterComponentStopALigatureSet()
+    {
+        // 30,000 entries of three components; the first two match and the third is looked for past a long stretch of ignored
+        // marks, once per entry. The walking is work, so the set is left off when the run's budget is spent.
+        const int Marks = 20_000;
+        var ligature = new Blob().U16(2, 3, 1, 9);
+        var set = new Blob().U16(30000);
+        for (int i = 0; i < 30000; i++)
+        {
+            set.Ref(ligature);
+        }
+
+        var lookup = new LookupSpec(4, 8, new Blob().U16(1).Ref(Blob.Cov(1)).U16(1).Ref(set).Build());
+        byte[] gdef = LayoutFont.Gdef([(1, 1, 1), (3, 3, 3)]);
+        byte[] gsub = LayoutFont.Table(false, [new FeatureSpec("ccmp", 0)], [lookup]);
+        FontData face = LayoutFont.Face(LayoutFont.Font(Advances, gdef, gsub));
+        var output = new List<ShapedRunGlyph>();
+        TextShaper.ShapeGlyphs(face, [1, 1, .. Enumerable.Repeat(3, Marks), 1], 0, FeatureSet.Empty, output);
+
+        long budget = 65536 + (1025L * (Marks + 3));
+        Assert.InRange(ShapeScratch.Current.Budget.GsubExtra, budget / 2, budget + 100_000);
+    }
+
+    [Fact]
     public void ContextRulesThatDoNotMatchAreWork()
     {
         LookupSpec lookup = Context(30000, new Blob().U16(2, 0, 9));
