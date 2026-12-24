@@ -83,6 +83,7 @@ internal static class MiniLayout
             }
 
             output.Clear();
+            ShapeScratch.Current.Budget.Begin(cps.Count);
             TextShaper.Shape(face, [.. cps], [.. clusters], language, features, output, runRtl, ref script);
             for (int k = 0; k < output.Count; k++)
             {

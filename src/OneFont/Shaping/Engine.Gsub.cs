@@ -80,6 +80,14 @@ internal sealed partial class Engine
             throw Be.Truncated();
         }
 
+        // The growth limit comes first, so a sequence too long to insert is not read at every glyph.
+        if (n > 1 && (_buf.Count + n - 1 > _maxGlyphs || (_budget is { } b && b.Added + n - 1 > b.MaxAdded)))
+        {
+            return false;
+        }
+
+        Charge(n >> 2);
+
         for (int k = 0; k < n; k++)
         {
             if (Be.U16(d, seq + 2 + (2 * k)) >= _numGlyphs)
@@ -96,15 +104,14 @@ internal sealed partial class Engine
             return true;
         }
 
-        if (_buf.Count + n - 1 > _maxGlyphs)
-        {
-            return false;
-        }
-
         GlyphInfo orig = _buf[i];
         if (n > 1)
         {
             _buf.Insert(i + 1, n - 1);
+            if (_budget is { } call)
+            {
+                call.Added += n - 1;
+            }
         }
 
         for (int k = 0; k < n; k++)
@@ -179,8 +186,16 @@ internal sealed partial class Engine
         }
 
         int count = Be.U16(d, set);
+
+        // Entries tried and components compared; four of them are one unit of work, so ordinary sets cost next to nothing.
+        long tried = 0;
         for (int k = 0; k < count; k++)
         {
+            if (_extra + (++tried >> 2) > _maxOps)
+            {
+                break;
+            }
+
             int lig = OtCommon.Offset16(d, set, set + 2 + (2 * k));
             if (lig == 0)
             {
@@ -198,10 +213,23 @@ internal sealed partial class Engine
             mp[0] = i;
             int pos = i;
             bool ok = true;
+            bool selectors = false;
             for (int c = 1; c < comps; c++)
             {
+                tried++;
                 pos = NextUnskipped(pos);
-                if (pos >= _buf.Count || _buf[pos].Glyph != Be.U16(d, lig + 4 + (2 * (c - 1))))
+                int component = Be.U16(d, lig + 4 + (2 * (c - 1)));
+
+                // A variation selector the ligature does not list does not keep its neighbors apart (Unicode 5.21, default ignorable
+                // code points): emoji fonts spell keycap and other sequences without U+FE0F.
+                while (pos < _buf.Count && _buf[pos].Glyph != component && IsVariationSelector(pos))
+                {
+                    selectors = true;
+                    tried++;
+                    pos = NextUnskipped(pos);
+                }
+
+                if (pos >= _buf.Count || _buf[pos].Glyph != component)
                 {
                     ok = false;
                     break;
@@ -215,11 +243,42 @@ internal sealed partial class Engine
                 continue;
             }
 
+            Charge(tried >> 2);
+            if (selectors)
+            {
+                RemoveSelectors(comps, mp);
+            }
+
             Ligate(ligGlyph, comps, mp);
             return true;
         }
 
+        Charge(tried >> 2);
         return false;
+    }
+
+    private bool IsVariationSelector(int i) => _buf[i].CodePoint is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF);
+
+    // Takes out the variation selectors a ligature stepped over, which it has absorbed, and moves the component positions with them.
+    private void RemoveSelectors(int comps, int[] mp)
+    {
+        // Walking back from the last component, c is the first component after j.
+        int c = comps - 1;
+        for (int j = mp[comps - 1] - 1; j > mp[0]; j--)
+        {
+            if (j == mp[c - 1])
+            {
+                c--;
+            }
+            else if (IsVariationSelector(j) && !Skip(j))
+            {
+                _buf.RemoveAt(j);
+                for (int k = c; k < comps; k++)
+                {
+                    mp[k]--;
+                }
+            }
+        }
     }
 
     private void Ligate(int ligGlyph, int comps, int[] mp)
@@ -310,6 +369,7 @@ internal sealed partial class Engine
             return false;
         }
 
+        Charge((btCount + laCount) >> 2);
         int pos = i;
         for (int k = 0; k < btCount; k++)
         {

@@ -6,8 +6,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- Small hostile fonts that could take seconds to minutes, or gigabytes of memory: many glyphs sharing one large glyph program or variation data; a damaged glyph run again at every occurrence; many axis and instance names pointing at one long string; CFF font dictionaries sharing data; variation rows over tens of thousands of regions; cached outlines growing without limit. Loading, shaping and outline reading now add this work up and limit it (see docs/shaping.md). Real fonts give the same output.
-- `FontSubsetter` and `WebFont` refuse fonts whose glyphs or tables share so many bytes that the output would be many times the input (`FontFormatException`).
+**Small hostile fonts could take minutes, or gigabytes of memory.** Fonts of 1 MB or less, some under 1 KB, could do this while loading, shaping, measuring, subsetting or packing. Each step had a limit, but nothing added the steps up. Now the work is summed and limited; `docs/shaping.md` lists the limits. Real fonts and long honest texts give the same output as before.
+
+- **Shaping:** ligature entries and context rules that cannot match, thousands of empty or repeated lookups, long stretches of ignored glyphs, and many marks on one base. The limits on work and on added glyphs now hold for a whole call, where text that alternated between scripts got new ones for every run. They grow with the length of the text.
+- **Glyphs and variations:** many glyphs sharing one large outline or one block of variation data, and damaged glyphs, which were read again at every occurrence in vertical text. The outline cache is now limited by size as well as by count.
+- **Loading:** CFF dictionaries that share data, and many names pointing at one long string.
+- `FontSubsetter` and `WebFont` throw `FontFormatException` for a font whose glyphs or tables share so many bytes that the output would be many times the size of the input.
+
+Also fixed:
+
+- A variation selector no longer keeps a ligature from forming: `3 U+FE0F U+20E3` gives the keycap glyph, as `3 U+20E3` does.
+
+### Changed
+
+- Lookup subtables that cannot start at a glyph are passed over without being tried, so some fonts, such as Noto Serif Tibetan, shape several times faster.
 
 ## [1.10.0] - 2026-12-13
 

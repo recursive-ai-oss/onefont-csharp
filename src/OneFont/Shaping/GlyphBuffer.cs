@@ -106,6 +106,9 @@ internal sealed class GlyphBuffer
 
     public int Count => _count;
 
+    /// <summary>How many records edits have moved, ever; the engine charges the difference to its work budget.</summary>
+    public long Moved { get; private set; }
+
     /// <summary>The record at a logical index. Cheap while a pass edits near it; code that needs the plain array uses <see cref="Info"/>.</summary>
     public ref GlyphInfo this[int index] => ref _a[index < _gapStart ? index : index + _gapLen];
 
@@ -221,6 +224,7 @@ internal sealed class GlyphBuffer
             Array.Copy(_a, _gapStart + _gapLen, _a, _gapStart, to - _gapStart);
         }
 
+        Moved += Math.Abs(to - _gapStart);
         _gapStart = to;
     }
 

@@ -107,6 +107,7 @@ public sealed class FontFallbackChain
         uint language = Languages.ToTag(options?.Language);
         FeatureSet features = TextShaping.FeaturesOf(options);
         bool vertical = options?.Vertical ?? false;
+        ShapeScratch.Current.Budget.Begin(text.Length);
         uint script = 0;
         int segmentStart = 0;
         int segmentFace = 0;

@@ -293,6 +293,19 @@ internal sealed class ItemVariationStore
     /// <summary>The regions summed so far for rows over many regions.</summary>
     public long RowWork => _cache?.RowWork.Used ?? 0;
 
+    /// <summary>The region axes one delta of data set <paramref name="outer"/> reads: its region count times the axis count; 0 when the index is invalid.</summary>
+    public long Cost(int outer)
+    {
+        ReadOnlySpan<byte> d = _data.Span;
+        if ((uint)outer >= (uint)_dataCount)
+        {
+            return 0;
+        }
+
+        long ivd = _base + (long)Be.U32(d, _base + 8 + (4 * outer));
+        return ivd > d.Length - 6 ? 0 : (long)Be.U16(d, (int)ivd + 4) * _axisCount;
+    }
+
     /// <summary>Rounds a variation delta to whole font units, halves up (the rule that matches how the instance's advances are computed elsewhere).</summary>
     public static int RoundHalfUp(float value) => (int)MathF.Floor(value + 0.5f);
 

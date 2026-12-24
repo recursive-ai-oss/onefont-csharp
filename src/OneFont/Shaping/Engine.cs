@@ -27,6 +27,7 @@ internal sealed partial class Engine
     private int _numGlyphs;
     private bool _gpos;
     private long _maxOps;
+    private long _ceiling;
     private int _maxGlyphs;
     private readonly int[][] _match = new int[MaxDepth + 2][];
     private bool _rtl;
@@ -36,17 +37,48 @@ internal sealed partial class Engine
     private int _value;
     private int _depth;
     private long _ops;
-    private ushort _ligCounter;
 
-    public Engine(LayoutTable table, Gdef? gdef, GlyphBuffer buffer, int numGlyphs, int textLength, bool rtl = false)
+    // Work other than subtable attempts (long rule sets, ligature entries, ignored glyphs, moved records) has a budget of its own of
+    // the same size, so that counting it does not move the point where the attempts run out.
+    private long _extra;
+
+    // The part of _ops charged for lookups passed over without being tried: it counts for the run but not for the call.
+    private long _free;
+
+    // Subtables whose filter ruled the glyph out: eight of them count as one for the call.
+    private long _missed;
+    private long _workStop;
+    private long _extraStop;
+
+    // Glyphs walked over, against ShapeBudget.MaxVisits.
+    private long _visits;
+    private long _visitStop;
+
+    // Asking a mark filtering set or the mark attachment classes about a glyph is a search in the font, far dearer than walking
+    // past it, and it happens for glyphs the lookup then skips, which no work counts.
+    private const int MarkFilterVisits = 4;
+    private ushort _ligCounter;
+    private ShapeBudget? _budget;
+    private long _moved;
+
+    // The last base searched for, so a long stack of marks is not walked once per mark (positioning only: glyphs never move there).
+    private int _baseFrom;
+    private int _baseFound;
+    private int _baseFlags;
+    private int _baseSet;
+
+    public Engine(LayoutTable table, Gdef? gdef, GlyphBuffer buffer, int numGlyphs, int textLength, bool rtl = false, ShapeBudget? budget = null)
     {
-        Reset(table, gdef, buffer, numGlyphs, textLength, rtl);
+        Reset(table, gdef, buffer, numGlyphs, textLength, rtl, budget);
     }
 
     /// <summary>Points the engine at a new run, as the constructor does; the match arrays it grew are kept.</summary>
     [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_table), nameof(_buf))]
-    public void Reset(LayoutTable table, Gdef? gdef, GlyphBuffer buffer, int numGlyphs, int textLength, bool rtl = false)
+    public void Reset(LayoutTable table, Gdef? gdef, GlyphBuffer buffer, int numGlyphs, int textLength, bool rtl = false, ShapeBudget? budget = null)
     {
+        _budget = budget;
+        _moved = buffer.Moved;
+        _baseFrom = -1;
         _rtl = rtl;
         _mask = 0;
         _flags = 0;
@@ -54,6 +86,11 @@ internal sealed partial class Engine
         _value = 0;
         _depth = 0;
         _ops = 0;
+        _extra = 0;
+        _free = 0;
+        _missed = 0;
+        _visits = 0;
+        _visitStop = long.MaxValue;
         _ligCounter = 0;
         Exhausted = false;
         KeepJoiners = false;
@@ -62,7 +99,8 @@ internal sealed partial class Engine
         _buf = buffer;
         _numGlyphs = numGlyphs;
         _gpos = table.IsGpos;
-        _maxOps = Math.Min(65536L + (1024L * Math.Max(textLength, buffer.Count)), 1L << 26);
+        _ceiling = ShapeBudget.RunCeiling(Math.Max(textLength, buffer.Count));
+        _maxOps = Math.Min(65536L + (1024L * Math.Max(textLength, buffer.Count)), _ceiling);
         _maxGlyphs = (int)Math.Min((8L * Math.Max(textLength, 1)) + 256, 1 << 24);
     }
 
@@ -72,18 +110,70 @@ internal sealed partial class Engine
     /// <summary>True once the run used up its work budget; the lookups after that point were not applied.</summary>
     public bool Exhausted { get; private set; }
 
+    /// <summary>The attempts made since the last reset, as the call counts them.</summary>
+    public long Work => _ops - _free + (_missed >> 3);
+
+    private void Charge(long work)
+    {
+        _extra += work;
+        if (_extra > _maxOps)
+        {
+            Exhausted = true;
+        }
+    }
+
+    // Edits far from the previous one move many glyph records; 64 moved records are one unit of work.
+    private void AfterGlyph()
+    {
+        if (Work > _workStop || _extra > _extraStop || _visits > _visitStop)
+        {
+            Exhausted = true;
+        }
+
+        long moved = _buf.Moved - _moved;
+        if (moved >= 64)
+        {
+            _moved += moved;
+            Charge(moved >> 6);
+        }
+    }
+
     /// <summary>Runs the planned lookups in order.</summary>
     public void Run(PlannedLookup[] lookups)
     {
+        // A table with very many lookups costs that much at every glyph, so its count widens the run's budget (up to 2,048 a glyph).
+        _maxOps = Math.Min(_maxOps + ((long)Math.Min(lookups.Length, 2048) * _buf.Count), _ceiling);
+        long startVisits = _visits;
+        _visitStop = startVisits + (_budget?.MaxVisits ?? ShapeBudget.MinVisits);
+        long start = Work;
+        long startExtra = _extra;
+        _workStop = _extraStop = long.MaxValue;
+        if (_budget is { } call)
+        {
+            // What the call's other runs spent is not there to spend again.
+            long work = call.MaxWork - (_gpos ? call.GposWork : call.GsubWork);
+            long extra = call.MaxExtra - (_gpos ? call.GposExtra : call.GsubExtra);
+            _workStop = start + work;
+            _extraStop = startExtra + extra;
+            _visitStop -= _gpos ? call.GposVisits : call.GsubVisits;
+            Exhausted |= work <= 0 || extra <= 0;
+        }
+
         foreach (PlannedLookup pl in lookups)
         {
+            _visits += _buf.Count + 8;
+            if (_visits > _visitStop)
+            {
+                Exhausted = true;
+            }
+
             if (Exhausted)
             {
-                return;
+                break;
             }
 
             Lookup? lk = _table.GetLookup(pl.Index);
-            if (lk is null)
+            if (lk is null || lk.Count == 0)
             {
                 continue;
             }
@@ -103,6 +193,22 @@ internal sealed partial class Engine
                 _ops += BrokenSubtableCost;
             }
         }
+
+        if (_budget is { } spent)
+        {
+            if (_gpos)
+            {
+                spent.GposWork += Work - start;
+                spent.GposExtra += _extra - startExtra;
+                spent.GposVisits += _visits - startVisits;
+            }
+            else
+            {
+                spent.GsubWork += Work - start;
+                spent.GsubExtra += _extra - startExtra;
+                spent.GsubVisits += _visits - startVisits;
+            }
+        }
     }
 
     private void RunLookup(Lookup lk)
@@ -116,6 +222,7 @@ internal sealed partial class Engine
                 if (i < _buf.Count && !Skip(i) && !Masked(i) && !PassOver(lk, filtered, i))
                 {
                     TrySubtables(lk, i, out _);
+                    AfterGlyph();
                 }
             }
 
@@ -126,6 +233,7 @@ internal sealed partial class Engine
         {
             // A rule moves on past what it matched; only a deletion leaves the position where it was, and that shrinks the run.
             i = !Skip(i) && !Masked(i) && !PassOver(lk, filtered, i) && TrySubtables(lk, i, out int next) ? next : i + 1;
+            AfterGlyph();
         }
     }
 
@@ -139,6 +247,7 @@ internal sealed partial class Engine
         }
 
         _ops += lk.Count;
+        _free += Math.Max(lk.Count - 1, 0);
         if (_ops > _maxOps)
         {
             Exhausted = true;
@@ -153,8 +262,29 @@ internal sealed partial class Engine
     private bool TrySubtables(Lookup lk, int i, out int next)
     {
         next = i + 1;
+        int glyph = _buf[i].Glyph;
         for (int s = 0; s < lk.Count; s++)
         {
+            // Subtables whose filter rules the glyph out are stepped over in one go, counting for the run as if each had been tried.
+            int candidate = lk.NextSubtable(s, glyph);
+            if (candidate > s)
+            {
+                _ops += candidate - s;
+                _free += candidate - s;
+                _missed += candidate - s;
+                if (_ops > _maxOps)
+                {
+                    Exhausted = true;
+                    return false;
+                }
+
+                s = candidate;
+                if (s == lk.Count)
+                {
+                    break;
+                }
+            }
+
             byte type = lk.Types[s];
 
             // Skipped subtables count as work too: a lookup with tens of thousands of subtables the engine cannot use would
@@ -250,12 +380,14 @@ internal sealed partial class Engine
                 {
                     // A mark filtering set takes precedence over the mark attachment type. Without a GDEF table there are no
                     // sets, so the flag names nothing and the attachment type, if the lookup has one, decides.
+                    _visits += MarkFilterVisits;
                     return !_gdef.InMarkSet(_markSet, g.Glyph);
                 }
 
                 if ((f & 0xFF00) != 0)
                 {
                     // With no GDEF table no mark belongs to an attachment class, so every mark is skipped.
+                    _visits += MarkFilterVisits;
                     return _gdef is null || _gdef.MarkAttachClass(g.Glyph) != (f >> 8);
                 }
 
@@ -273,6 +405,8 @@ internal sealed partial class Engine
             j++;
         }
 
+        // Stepping over a few ignored glyphs is free; a long stretch is work, four steps to a unit.
+        Charge((j - i - 1) >> 2);
         return j;
     }
 
@@ -284,6 +418,28 @@ internal sealed partial class Engine
             j--;
         }
 
+        Charge((i - j - 1) >> 2);
+        return j;
+    }
+
+    // The closest glyph before i that is neither a mark nor ignored by the lookup, or -1.
+    private int PrecedingBase(int i)
+    {
+        bool known = _baseFrom >= 0 && _baseFrom <= i && _baseFlags == _flags && _baseSet == _markSet;
+        int floor = known ? _baseFrom : 0;
+        int j = i - 1;
+        while (j >= floor && (_buf[j].Class == Gdef.ClassMark || Skip(j)))
+        {
+            j--;
+        }
+
+        Charge((i - j - 1) >> 2);
+        if (known && j < floor)
+        {
+            j = _baseFound;
+        }
+
+        (_baseFrom, _baseFound, _baseFlags, _baseSet) = (i, j, _flags, _markSet);
         return j;
     }
 
@@ -363,6 +519,12 @@ internal sealed partial class Engine
             int ruleCount = Be.U16(d, set);
             for (int r = 0; r < ruleCount; r++)
             {
+                // Most rule sets are short; past 64 rules each one tried is work.
+                if (r >= 64)
+                {
+                    Charge(1);
+                }
+
                 int rule = OtCommon.Offset16(d, set, set + 2 + (2 * r));
                 if (rule != 0 && TryRule(d, sub, rule, chained, kind, btCd, inCd, laCd, i, out next))
                 {
@@ -488,6 +650,7 @@ internal sealed partial class Engine
             pos = NextUnskipped(pos);
             if (pos >= _buf.Count || !MatchAt(d, kind, inArr, k, inCd, sub, _buf[pos].Glyph))
             {
+                Charge(k >> 2);
                 return false;
             }
 
@@ -501,6 +664,7 @@ internal sealed partial class Engine
             pos = PrevUnskipped(pos);
             if (pos < 0 || !MatchAt(d, kind, btArr, k, btCd, sub, _buf[pos].Glyph))
             {
+                Charge((inCount + k) >> 2);
                 return false;
             }
         }
@@ -511,9 +675,12 @@ internal sealed partial class Engine
             pos = NextUnskipped(pos);
             if (pos >= _buf.Count || !MatchAt(d, kind, laArr, k, laCd, sub, _buf[pos].Glyph))
             {
+                Charge((inCount + btCount + k) >> 2);
                 return false;
             }
         }
+
+        Charge((inCount + btCount + laCount) >> 2);
 
         // The records apply in order, each to the run as the earlier ones left it (OpenType, SequenceLookupRecord: the index is a
         // position in the input sequence). While no nested lookup has changed the length of the run, the positions found while
@@ -523,6 +690,16 @@ internal sealed partial class Engine
         bool lengthChanged = false;
         for (int r = 0; r < substCount; r++)
         {
+            // A rule with thousands of records that change nothing still costs the reading of them.
+            if (r >= 64)
+            {
+                Charge(1);
+                if (Exhausted)
+                {
+                    break;
+                }
+            }
+
             int seq = Be.U16(d, rec + (4 * r));
             int li = Be.U16(d, rec + (4 * r) + 2);
             if (seq >= inCount)
@@ -562,6 +739,7 @@ internal sealed partial class Engine
 
             int before = _buf.Count;
             ApplyNested(li, at);
+            AfterGlyph();
             int delta = _buf.Count - before;
             totalDelta += delta;
             lengthChanged |= delta != 0;

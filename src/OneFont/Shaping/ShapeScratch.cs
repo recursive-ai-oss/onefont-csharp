@@ -20,6 +20,9 @@ internal sealed class ShapeScratch
     public readonly ShapedRun Temp = new();
 
     public ShapeContext? Context;
+
+    /// <summary>What the current shaping call has spent.</summary>
+    public readonly ShapeBudget Budget = new();
     public Engine? GsubEngine;
     public Engine? GposEngine;
 
@@ -89,7 +92,7 @@ internal sealed class ShapeScratch
         Engine? e = gpos ? GposEngine : GsubEngine;
         if (e is null)
         {
-            e = new Engine(table, gdef, buffer, numGlyphs, textLength, rtl);
+            e = new Engine(table, gdef, buffer, numGlyphs, textLength, rtl, Budget);
             if (gpos)
             {
                 GposEngine = e;
@@ -101,7 +104,7 @@ internal sealed class ShapeScratch
         }
         else
         {
-            e.Reset(table, gdef, buffer, numGlyphs, textLength, rtl);
+            e.Reset(table, gdef, buffer, numGlyphs, textLength, rtl, Budget);
         }
 
         return e;

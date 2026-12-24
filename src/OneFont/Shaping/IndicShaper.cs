@@ -356,7 +356,7 @@ internal sealed class IndicShaper : ScriptShaper
 
     // Finds the end of the syllable starting at i (the document's consonant, vowel-based and stand-alone clusters, and runs of
     // marks without a base, which are "broken").
-    private static int MatchSyllable(byte[] c, int i, int n, out bool broken)
+    internal static int MatchSyllable(byte[] c, int i, int n, out bool broken)
     {
         broken = false;
         byte k = c[i];
@@ -408,7 +408,7 @@ internal sealed class IndicShaper : ScriptShaper
                 break;
             }
 
-            return Tail(c, p, n);
+            return Tail(c, i, p, n);
         }
         else if (k == CatV || k == CatGb)
         {
@@ -418,7 +418,7 @@ internal sealed class IndicShaper : ScriptShaper
         {
             // Marks with no base.
             broken = true;
-            return Tail(c, i, n, true);
+            return Tail(c, i, i, n, true);
         }
 
         if (p < n && c[p] == CatN)
@@ -463,13 +463,16 @@ internal sealed class IndicShaper : ScriptShaper
             break;
         }
 
-        return Tail(c, p, n);
+        return Tail(c, i, p, n);
     }
 
     // Matras, nuktas, trailing halants and modifier signs after the base.
-    private static int Tail(byte[] c, int p, int n, bool atLeastOne = false)
+    private static int Tail(byte[] c, int syllableStart, int p, int n, bool atLeastOne = false)
     {
         int start = p;
+
+        // The syllable is cut at its longest length anyway, so looking further would scan a long run of signs once per piece of it.
+        n = Math.Min(n, syllableStart + SyllableSupport.MaxSyllable + 1);
         while (p < n && (c[p] is CatM or CatN or CatH or CatSm or CatVd || (IsJoiner(c[p]) && p > start && c[p - 1] == CatH)))
         {
             p++;
@@ -486,7 +489,7 @@ internal sealed class IndicShaper : ScriptShaper
         for (int s = 0; s < buffer.Count;)
         {
             int e = SyllableSupport.SyllableEnd(buffer, s);
-            if (e - s >= 1 && buffer[s].Cat != CatOther)
+            if (e - s >= 1 && e - s <= SyllableSupport.MaxReordered && buffer[s].Cat != CatOther)
             {
                 InitialReorder(ctx, s, e);
             }
@@ -804,7 +807,7 @@ internal sealed class IndicShaper : ScriptShaper
             for (int s = 0; s < buffer.Count;)
             {
                 int e = SyllableSupport.SyllableEnd(buffer, s);
-                if (e - s > 1 && info[s].Cat != CatOther)
+                if (e - s > 1 && e - s <= SyllableSupport.MaxReordered && info[s].Cat != CatOther)
                 {
                     FinalReorder(buffer, s, e);
                 }
