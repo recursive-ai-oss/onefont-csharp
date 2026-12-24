@@ -48,7 +48,7 @@ internal static class SubsetTarget
             return;
         }
 
-        if (face.GlyphCount == 0)
+        if (face.GlyphCount < 2)
         {
             return;
         }

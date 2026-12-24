@@ -22,6 +22,7 @@ Also fixed:
 ### Changed
 
 - Lookup subtables that cannot start at a glyph are passed over without being tried, so some fonts, such as Noto Serif Tibetan, shape several times faster.
+- Keeping count of the work costs ordinary Latin text and emoji about 3% more instructions than in 1.10.0. Measured times on a shared machine varied more than that, and were highest for short Latin labels. Arabic is no slower.
 
 ### Known issue
 
