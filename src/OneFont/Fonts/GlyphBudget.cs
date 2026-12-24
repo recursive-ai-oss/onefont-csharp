@@ -16,4 +16,7 @@ internal sealed class GlyphBudget
     public bool HasRoom => Volatile.Read(ref _used) < Default;
 
     public void Charge(long work) => Interlocked.Add(ref _used, work);
+
+    /// <summary>Starts again, for a total that is kept per call.</summary>
+    public void Reset() => Volatile.Write(ref _used, 0);
 }

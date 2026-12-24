@@ -123,13 +123,18 @@ internal sealed partial class Engine
     }
 
     // Edits far from the previous one move many glyph records; 64 moved records are one unit of work.
-    private void AfterGlyph()
+    // What the call's other runs left. Skipped and passed-over glyphs can overshoot it by one lookup over the run at most.
+    private void CheckCall()
     {
         if (Work > _workStop || _extra > _extraStop || _visits > _visitStop)
         {
             Exhausted = true;
         }
+    }
 
+    private void AfterAttempt()
+    {
+        CheckCall();
         long moved = _buf.Moved - _moved;
         if (moved >= 64)
         {
@@ -162,10 +167,7 @@ internal sealed partial class Engine
         foreach (PlannedLookup pl in lookups)
         {
             _visits += _buf.Count + 8;
-            if (_visits > _visitStop)
-            {
-                Exhausted = true;
-            }
+            CheckCall();
 
             if (Exhausted)
             {
@@ -222,7 +224,7 @@ internal sealed partial class Engine
                 if (i < _buf.Count && !Skip(i) && !Masked(i) && !PassOver(lk, filtered, i))
                 {
                     TrySubtables(lk, i, out _);
-                    AfterGlyph();
+                    AfterAttempt();
                 }
             }
 
@@ -231,9 +233,15 @@ internal sealed partial class Engine
 
         for (int i = 0; i < _buf.Count && !Exhausted;)
         {
+            if (Skip(i) || Masked(i) || PassOver(lk, filtered, i))
+            {
+                i++;
+                continue;
+            }
+
             // A rule moves on past what it matched; only a deletion leaves the position where it was, and that shrinks the run.
-            i = !Skip(i) && !Masked(i) && !PassOver(lk, filtered, i) && TrySubtables(lk, i, out int next) ? next : i + 1;
-            AfterGlyph();
+            i = TrySubtables(lk, i, out int next) ? next : i + 1;
+            AfterAttempt();
         }
     }
 
@@ -262,13 +270,21 @@ internal sealed partial class Engine
     private bool TrySubtables(Lookup lk, int i, out int next)
     {
         next = i + 1;
-        int glyph = _buf[i].Glyph;
+        ulong[]? filters = lk.Filters;
+        ulong low = 0, high = 0;
+        if (filters is not null)
+        {
+            int glyph = _buf[i].Glyph;
+            low = 1UL << (glyph & 63);
+            high = 1UL << ((glyph >> 6) & 63);
+        }
+
         for (int s = 0; s < lk.Count; s++)
         {
             // Subtables whose filter rules the glyph out are stepped over in one go, counting for the run as if each had been tried.
-            int candidate = lk.NextSubtable(s, glyph);
-            if (candidate > s)
+            if (filters is not null && ((filters[2 * s] & low) == 0 || (filters[(2 * s) + 1] & high) == 0))
             {
+                int candidate = lk.NextSubtable(s + 1, low, high);
                 _ops += candidate - s;
                 _free += candidate - s;
                 _missed += candidate - s;
@@ -406,7 +422,11 @@ internal sealed partial class Engine
         }
 
         // Stepping over a few ignored glyphs is free; a long stretch is work, four steps to a unit.
-        Charge((j - i - 1) >> 2);
+        if (j - i > 4)
+        {
+            Charge((j - i - 1) >> 2);
+        }
+
         return j;
     }
 
@@ -418,7 +438,11 @@ internal sealed partial class Engine
             j--;
         }
 
-        Charge((i - j - 1) >> 2);
+        if (i - j > 4)
+        {
+            Charge((i - j - 1) >> 2);
+        }
+
         return j;
     }
 
@@ -739,7 +763,7 @@ internal sealed partial class Engine
 
             int before = _buf.Count;
             ApplyNested(li, at);
-            AfterGlyph();
+            AfterAttempt();
             int delta = _buf.Count - before;
             totalDelta += delta;
             lengthChanged |= delta != 0;

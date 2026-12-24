@@ -34,6 +34,9 @@ internal sealed class ShapeBudget
     public long GsubVisits;
     public long GposVisits;
     public long Added;
+
+    /// <summary>The variation regions this call summed for rows over many regions.</summary>
+    public readonly Fonts.GlyphBudget Rows = new();
     public long MaxWork = MinWork;
     public long MaxExtra = MinWork;
     public long MaxVisits = MinVisits;
@@ -42,6 +45,7 @@ internal sealed class ShapeBudget
     /// <summary>Starts a call over <paramref name="textLength"/> characters.</summary>
     public void Begin(int textLength)
     {
+        Rows.Reset();
         GsubWork = GposWork = GsubExtra = GposExtra = GsubVisits = GposVisits = Added = 0;
         long n = Math.Max(textLength, 1);
         MaxWork = Math.Max(MinWork, WorkPerCharacter * n);

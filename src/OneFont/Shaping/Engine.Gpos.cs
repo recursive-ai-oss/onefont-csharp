@@ -83,6 +83,9 @@ internal sealed partial class Engine
         }
     }
 
+    // The row limit of an engine that runs outside a shaping call.
+    private GlyphBudget? _ownRows;
+
     // A Device table whose deltaFormat is 0x8000 is a VariationIndex: outer and inner index into the GDEF variation store.
     private bool TryVariationDelta(ReadOnlySpan<byte> d, int device, out float delta)
     {
@@ -96,7 +99,7 @@ internal sealed partial class Engine
 
         // Sixteen regions of a delta are one unit of work.
         Charge(store.Cost(outer) >> 4);
-        delta = store.Delta(outer, Be.U16(d, device + 2), _gdef.Coordinates);
+        delta = store.Delta(outer, Be.U16(d, device + 2), _gdef.Coordinates, rows: _budget?.Rows ?? (_ownRows ??= new()));
         return true;
     }
 

@@ -33,19 +33,16 @@ internal sealed class Lookup
         return (uint)word < (uint)bits.Length && (bits[word] & (1UL << (glyph & 63))) != 0;
     }
 
-    /// <summary>
-    /// The first subtable from <paramref name="s"/> on that may start at <paramref name="glyph"/>, or <see cref="Count"/>; the ones passed
-    /// over certainly cannot.
-    /// </summary>
-    public int NextSubtable(int s, int glyph)
-    {
-        ulong[]? digests = _digests;
-        if (digests is null)
-        {
-            return s;
-        }
+    /// <summary>Two words per subtable saying which glyphs it may start at; null when the subtables are not told apart.</summary>
+    public ulong[]? Filters => _digests;
 
-        ulong low = 1UL << (glyph & 63), high = 1UL << ((glyph >> 6) & 63);
+    /// <summary>
+    /// The first subtable from <paramref name="s"/> on whose filter has both bits, or <see cref="Count"/>; the ones passed over certainly
+    /// cannot start at the glyph the bits were made from. Only meaningful when <see cref="Filters"/> is not null.
+    /// </summary>
+    public int NextSubtable(int s, ulong low, ulong high)
+    {
+        ulong[] digests = _digests!;
         for (int k = 2 * s; k + 1 < digests.Length; k += 2)
         {
             if ((digests[k] & low) != 0 && (digests[k + 1] & high) != 0)

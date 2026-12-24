@@ -290,9 +290,6 @@ internal sealed class ItemVariationStore
 
     public int AxisCount => _axisCount;
 
-    /// <summary>The regions summed so far for rows over many regions.</summary>
-    public long RowWork => _cache?.RowWork.Used ?? 0;
-
     /// <summary>
     /// The regions one delta of data set <paramref name="outer"/> sums (their scalars are worked out once, so the axes do not count); a
     /// row over very many regions is summed once and remembered, and counts as 16. 0 when the index is invalid.
@@ -367,8 +364,6 @@ internal sealed class ItemVariationStore
         public float[] Scalars { get; }
 
         public ConcurrentDictionary<long, float> Rows { get; } = new();
-
-        public GlyphBudget RowWork { get; } = new();
     }
 
     private Cache CacheFor(ReadOnlySpan<float> coords)
@@ -383,7 +378,7 @@ internal sealed class ItemVariationStore
     }
 
     /// <summary>The summed delta for item (<paramref name="outer"/>, <paramref name="inner"/>) at the given normalized coordinates; 0 when the index or the data is invalid.</summary>
-    public float Delta(int outer, int inner, ReadOnlySpan<float> coords, GlyphBudget? budget = null)
+    public float Delta(int outer, int inner, ReadOnlySpan<float> coords, GlyphBudget? budget = null, GlyphBudget? rows = null)
     {
         try
         {
@@ -428,12 +423,17 @@ internal sealed class ItemVariationStore
                     return known;
                 }
 
-                if (!cache.RowWork.HasRoom)
+                // A row that has to be summed counts against the caller's limit for one call; a per-glyph value has none here, its
+                // glyph budget covers it.
+                if (rows is not null)
                 {
-                    return 0;
-                }
+                    if (!rows.HasRoom)
+                    {
+                        return 0;
+                    }
 
-                cache.RowWork.Charge(regionIndexCount);
+                    rows.Charge(regionIndexCount);
+                }
             }
 
             float sum = 0;

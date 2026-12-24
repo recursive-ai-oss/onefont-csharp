@@ -130,6 +130,45 @@ public class HostileCostTests
     }
 
     [Fact]
+    public void TheRowLimitIsForOneCallNotForTheStore()
+    {
+        const int regions = 65, items = 3;
+        var t = new MemoryStream();
+        t.Write(U16(1));
+        t.Write(U32(12));
+        t.Write(U16(1));
+        t.Write(U32(12 + 4 + (6 * regions)));
+        t.Write(U16(1, regions));
+        for (int i = 0; i < regions; i++)
+        {
+            t.Write(U16(0, 0x4000, 0x4000));
+        }
+
+        t.Write(U16(items, 0, regions));
+        for (int i = 0; i < regions; i++)
+        {
+            t.Write(U16(i));
+        }
+
+        t.Write(Enumerable.Repeat((byte)1, items * regions).ToArray());
+        byte[] data = [0, 0, .. t.ToArray()];
+        ItemVariationStore store = ItemVariationStore.Create(data, 2)!;
+
+        // Two calls, each with room for only one more row: a row nobody has summed yet is still summed in the second.
+        var rows = new GlyphBudget();
+        for (int call = 0; call < 2; call++)
+        {
+            rows.Reset();
+            rows.Charge(GlyphBudget.Default - 1);
+            Assert.Equal(regions, store.Delta(0, call, [1f], rows: rows));
+        }
+
+        Assert.Equal(0, store.Delta(0, 2, [1f], rows: rows)); // this call has none left
+        rows.Reset();
+        Assert.Equal(regions, store.Delta(0, 2, [1f], rows: rows));
+    }
+
+    [Fact]
     public void ARowOverManyRegionsIsSummedOnce()
     {
         const int regions = 60000;
@@ -154,12 +193,13 @@ public class HostileCostTests
         byte[] data = [0, 0, .. t.ToArray()];
         ItemVariationStore store = ItemVariationStore.Create(data, 2)!;
 
+        var rows = new GlyphBudget();
         for (int i = 0; i < 1000; i++)
         {
-            Assert.Equal(regions, store.Delta(0, 0, [1f]));
+            Assert.Equal(regions, store.Delta(0, 0, [1f], rows: rows));
         }
 
-        Assert.Equal(regions, store.RowWork);
+        Assert.Equal(regions, rows.Used);
     }
 
     [Fact]

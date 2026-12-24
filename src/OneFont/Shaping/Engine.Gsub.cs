@@ -189,9 +189,15 @@ internal sealed partial class Engine
 
         // Entries tried and components compared; four of them are one unit of work, so ordinary sets cost next to nothing.
         long tried = 0;
+        long most = (4 * (_maxOps - _extra)) + 3;
+
+        // The glyph after this one, found when first needed. Most entries of a set end there, so they are turned away without
+        // looking for it again; a variation selector there is looked past below.
+        int second = -1, secondGlyph = -1;
+        bool selectorNext = false;
         for (int k = 0; k < count; k++)
         {
-            if (_extra + (++tried >> 2) > _maxOps)
+            if (++tried > most)
             {
                 break;
             }
@@ -209,6 +215,25 @@ internal sealed partial class Engine
                 continue;
             }
 
+            if (comps > 1)
+            {
+                if (second < 0)
+                {
+                    second = NextUnskipped(i);
+                    if (second < _buf.Count)
+                    {
+                        secondGlyph = _buf[second].Glyph;
+                        selectorNext = IsVariationSelector(_buf[second].CodePoint);
+                    }
+                }
+
+                if (second >= _buf.Count || (!selectorNext && Be.U16(d, lig + 4) != secondGlyph))
+                {
+                    tried++;
+                    continue;
+                }
+            }
+
             int[] mp = MatchArray(comps);
             mp[0] = i;
             int pos = i;
@@ -217,22 +242,25 @@ internal sealed partial class Engine
             for (int c = 1; c < comps; c++)
             {
                 tried++;
-                pos = NextUnskipped(pos);
-                int component = Be.U16(d, lig + 4 + (2 * (c - 1)));
-
-                // A variation selector the ligature does not list does not keep its neighbors apart (Unicode 5.21, default ignorable
-                // code points): emoji fonts spell keycap and other sequences without U+FE0F.
-                while (pos < _buf.Count && _buf[pos].Glyph != component && IsVariationSelector(pos))
-                {
-                    selectors = true;
-                    tried++;
-                    pos = NextUnskipped(pos);
-                }
-
-                if (pos >= _buf.Count || _buf[pos].Glyph != component)
+                pos = c == 1 ? second : NextUnskipped(pos);
+                if (pos >= _buf.Count)
                 {
                     ok = false;
                     break;
+                }
+
+                int component = Be.U16(d, lig + 4 + (2 * (c - 1)));
+                ref GlyphInfo found = ref _buf[pos];
+                if (found.Glyph != component)
+                {
+                    // Nearly always the end of this entry; only a variation selector is looked past.
+                    if (!IsVariationSelector(found.CodePoint) || (pos = PastSelectors(pos, component, ref tried)) < 0)
+                    {
+                        ok = false;
+                        break;
+                    }
+
+                    selectors = true;
                 }
 
                 mp[c] = pos;
@@ -257,7 +285,21 @@ internal sealed partial class Engine
         return false;
     }
 
-    private bool IsVariationSelector(int i) => _buf[i].CodePoint is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF);
+    private static bool IsVariationSelector(int codePoint) => (uint)(codePoint - 0xFE00) <= 0xF || (uint)(codePoint - 0xE0100) <= 0xEF;
+
+    // A variation selector the ligature does not list does not keep its neighbors apart (Unicode 5.21, default ignorable code
+    // points): emoji fonts spell keycap and other sequences without U+FE0F. Returns where the component is, past the selectors
+    // from pos on, or -1.
+    private int PastSelectors(int pos, int component, ref long tried)
+    {
+        while (pos < _buf.Count && _buf[pos].Glyph != component && IsVariationSelector(_buf[pos].CodePoint))
+        {
+            tried++;
+            pos = NextUnskipped(pos);
+        }
+
+        return pos < _buf.Count && _buf[pos].Glyph == component ? pos : -1;
+    }
 
     // Takes out the variation selectors a ligature stepped over, which it has absorbed, and moves the component positions with them.
     private void RemoveSelectors(int comps, int[] mp)
@@ -270,7 +312,7 @@ internal sealed partial class Engine
             {
                 c--;
             }
-            else if (IsVariationSelector(j) && !Skip(j))
+            else if (IsVariationSelector(_buf[j].CodePoint) && !Skip(j))
             {
                 _buf.RemoveAt(j);
                 for (int k = c; k < comps; k++)
