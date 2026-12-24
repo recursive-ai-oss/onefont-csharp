@@ -488,6 +488,13 @@ internal static class ShapeTarget
             }
         }
 
+        // Fonts with a morx table: every subtable type, lookup format and coverage order.
+        foreach (OneFont.Tests.AatCase c in OneFont.Tests.AatCases.All)
+        {
+            File.WriteAllBytes(Path.Combine(outDir, $"seed-morx-{c.Name}"), Build((byte)(0x80 | (c.Rtl ? 1 : 0)), 0, c.Text, c.Font()));
+            n++;
+        }
+
         Console.WriteLine($"{n} seeds");
         return 0;
     }

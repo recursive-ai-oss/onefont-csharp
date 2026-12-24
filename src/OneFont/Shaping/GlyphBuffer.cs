@@ -212,6 +212,23 @@ internal sealed class GlyphBuffer
         _count--;
     }
 
+    /// <summary>Removes, in one pass, every record whose glyph is <paramref name="limit"/> or above.</summary>
+    public void RemoveGlyphsFrom(int limit)
+    {
+        GlyphInfo[] a = Info;
+        int kept = 0;
+        for (int i = 0; i < _count; i++)
+        {
+            if (a[i].Glyph < limit)
+            {
+                a[kept++] = a[i];
+            }
+        }
+
+        _gapStart = _count = kept;
+        _gapLen = a.Length - kept;
+    }
+
     // Moves the gap so it starts at logical index `to`.
     private void MoveGap(int to)
     {
