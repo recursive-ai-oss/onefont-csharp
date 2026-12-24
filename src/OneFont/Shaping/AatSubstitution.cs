@@ -9,7 +9,7 @@ namespace OneFont.Shaping;
 /// </summary>
 internal ref struct AatSubstitution
 {
-    private const int Deleted = 0xFFFF;
+    public const int Deleted = 0xFFFF;
     private const int DontAdvance = 0x4000;
 
     // The glyphs a ligature subtable remembers, and the glyphs one ligature is made of; older ones are forgotten.
@@ -45,7 +45,7 @@ internal ref struct AatSubstitution
     }
 
     /// <summary>Runs the table over <paramref name="buffer"/>, which holds the run in logical order and is left in logical order.</summary>
-    public static void Apply(MorxTable morx, AatTables tables, GlyphBuffer buffer, int numGlyphs, FeatureSet features, bool rtl, bool vertical, ShapeBudget budget, int textLength)
+    public static void Apply(MorxTable morx, AatTables tables, GlyphBuffer buffer, int numGlyphs, FeatureSet features, bool rtl, bool vertical, ShapeBudget budget, int textLength, bool keepDeleted)
     {
         var run = new AatSubstitution(buffer, numGlyphs, budget, textLength);
         Span<uint> requested = features.Count <= 32 ? stackalloc uint[(2 * 32) + 1] : new uint[(2 * features.Count) + 1];
@@ -57,7 +57,7 @@ internal ref struct AatSubstitution
             uint flags = chain.DefaultFlags;
 
             // The feature entries in order: a requested setting turns its bits off and on; later entries take precedence.
-            if (!run.Spend(1 + (chain.FeatureCount >> 4)))
+            if (!run.Spend(1 + (chain.FeatureCount >> 2)))
             {
                 break;
             }
@@ -87,9 +87,16 @@ internal ref struct AatSubstitution
                 // Bit 0x10000000 asks for logical order, otherwise the order is that of layout (the reverse of the text in a
                 // right-to-left run); bit 0x40000000 turns the chosen order round.
                 bool backwards = (sub.Coverage & 0x40000000) != 0 ^ (rtl && (sub.Coverage & 0x10000000) == 0);
-                if (backwards != reversed)
+                // A subtable of an unknown type changes nothing, and a noncontextual one does the same in either order: neither is
+                // worth turning the run round for.
+                if (sub.Type is not (0 or 1 or 2 or 4 or 5))
                 {
-                    if (!run.Spend(buffer.Count >> 6))
+                    continue;
+                }
+
+                if (backwards != reversed && sub.Type != 4)
+                {
+                    if (!run.Spend(buffer.Count >> 1))
                     {
                         break;
                     }
@@ -110,8 +117,9 @@ internal ref struct AatSubstitution
             Reverse(buffer);
         }
 
-        // Deleted glyphs go, and so do numbers past the last glyph that no later subtable replaced: they draw nothing and take no room.
-        buffer.RemoveGlyphsFrom(numGlyphs);
+        // Numbers past the last glyph that no later subtable replaced go: they draw nothing and take no room. Deleted glyphs go too,
+        // unless a kerx or kern table follows: its state machines see them (class 2), as CoreText's do.
+        buffer.RemoveGlyphsFrom(numGlyphs, keepDeleted ? Deleted : -1);
         budget.AatSubstitutionWork += run._start - run._left;
     }
 
@@ -391,12 +399,12 @@ internal ref struct AatSubstitution
     }
 
     // A value of 0 means no substitution; 0xFFFF deletes the glyph. A value past the font's last glyph is kept: fonts use such
-    // numbers to mark a glyph for a later subtable.
+    // numbers to mark a glyph for a later subtable. A 4-byte value (lookup format 10) above 0xFFFF is no glyph number.
     private void Replace(ReadOnlySpan<byte> lookup, int i)
     {
         ref GlyphInfo info = ref _buffer[i];
         if (info.Glyph != Deleted && AatLookup.TryGet(lookup, info.Glyph, _numGlyphs, 2, out uint value)
-            && value != 0)
+            && value is > 0 and <= Deleted)
         {
             info.Glyph = (int)value;
         }
@@ -638,7 +646,8 @@ internal ref struct AatSubstitution
         }
 
         _buffer.Insert(at, count);
-        _left -= Math.Min(_left, (_buffer.Moved - moved) >> 6);
+        // The records moved to open the gap are paid for in full: a machine can make the edits jump from end to end of the run.
+        _left -= Math.Min(_left, _buffer.Moved - moved);
         _budget.Added += count;
         for (int k = 0; k < count; k++)
         {

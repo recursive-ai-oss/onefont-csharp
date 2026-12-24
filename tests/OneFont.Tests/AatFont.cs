@@ -3,7 +3,8 @@ using System.Buffers.Binary;
 namespace OneFont.Tests;
 
 /// <summary>
-/// Builds small TrueType fonts with AAT tables. 'A' to 'Z' map to glyphs 1 to 26; glyphs 27 to 59 have no character. Every glyph g
+/// Builds small TrueType fonts with AAT tables. Unless a test names other characters, 'A' to 'Z' map to glyphs 1 to 26 and
+/// glyphs 27 to 59 have none. Every glyph g
 /// advances 500 + 10 g units, so a position says which glyphs came before it.
 /// </summary>
 internal static class AatFont
@@ -168,7 +169,55 @@ internal static class AatFont
         return Join(Longs(0x00010000), Words(features.Length, 0), Longs(0), [.. records], [.. settings]);
     }
 
-    public static byte[] Build(params (string Tag, byte[] Data)[] extra)
+    public static byte[] KerxSubtable(int format, byte[] body, uint coverage = 0)
+    {
+        body = Pad(body);
+        return Join(Longs(12 + body.Length, coverage | (uint)format, 0), body);
+    }
+
+    public static byte[] Kerx(params byte[][] subtables) => Join(Words(2, 0), Longs(subtables.Length), Join(subtables));
+
+    public static byte[] Pairs(params (int Left, int Right, int Value)[] pairs) =>
+        Join(Longs(pairs.Length, 0, 0, 0), Join([.. pairs.Select(p => Words(p.Left, p.Right, p.Value))]), Words(0xFFFF, 0xFFFF, 0));
+
+    public static byte[] Kern(params byte[][] subtables) => Join(Longs(0x00010000, subtables.Length), Join(subtables));
+
+    public static byte[] KernSubtable(int format, byte[] body, int coverage = 0)
+    {
+        body = Pad(body);
+        return Join(Longs(8 + body.Length), Words(coverage | format, 0), body);
+    }
+
+    public static byte[] KernPairs(params (int Left, int Right, int Value)[] pairs) =>
+        Join(Words(pairs.Length, 0, 0, 0), Join([.. pairs.Select(p => Words(p.Left, p.Right, p.Value))]), Words(0xFFFF, 0xFFFF, 0));
+
+    /// <summary>An <c>ankr</c> table with the anchor points of the listed glyphs, in ascending order.</summary>
+    public static byte[] Ankr(params (int Glyph, (int X, int Y)[] Points)[] glyphs)
+    {
+        var data = new List<byte>();
+        var map = new List<(int, int)>();
+        foreach ((int glyph, (int X, int Y)[] points) in glyphs)
+        {
+            map.Add((glyph, data.Count));
+            data.AddRange(Longs(points.Length));
+            foreach ((int x, int y) in points)
+            {
+                data.AddRange(Words(x, y));
+            }
+        }
+
+        byte[] lookup = Pad(Lookup(6, [.. map]));
+        return Join(Words(0, 0), Longs(12, 12 + lookup.Length), lookup, [.. data]);
+    }
+
+    public static byte[] Build(params (string Tag, byte[] Data)[] extra) => BuildFor([.. Enumerable.Range('A', 26)], extra);
+
+    // A character that is a combining mark gets a glyph with no advance, as fonts give their marks.
+    private static bool IsMark(int[] characters, int glyph) =>
+        glyph >= 1 && glyph <= characters.Length && char.GetUnicodeCategory((char)characters[glyph - 1]) == System.Globalization.UnicodeCategory.NonSpacingMark;
+
+    /// <summary>Like <see cref="Build"/>, with <paramref name="characters"/>, in ascending order, as glyphs 1 and up.</summary>
+    public static byte[] BuildFor(int[] characters, params (string Tag, byte[] Data)[] extra)
     {
         byte[] head = new byte[54];
         Longs(0x00010000, 0x00010000, 0, 0x5F0F3CF5).CopyTo(head, 0);
@@ -183,10 +232,17 @@ internal static class AatFont
         byte[] maxp = new byte[32];
         Longs(0x00010000).CopyTo(maxp, 0);
         Words(Glyphs, 4, 1, 0, 0, 2).CopyTo(maxp, 4);
-        byte[] hmtx = Join([.. Enumerable.Range(0, Glyphs).Select(g => Words(500 + (10 * g), 0))]);
+        byte[] hmtx = Join([.. Enumerable.Range(0, Glyphs).Select(g => Words(IsMark(characters, g) ? 0 : 500 + (10 * g), 0))]);
 
-        // cmap format 4: 'A' to 'Z'.
-        byte[] cmap = Join(Words(0, 1, 3, 1), Longs(12), Words(4, 32, 0, 4, 4, 1, 0), Words(90, 0xFFFF), Words(0), Words(65, 0xFFFF), Words(1 - 65, 1), Words(0, 0));
+        // cmap format 4: a segment for each character, and the closing one.
+        int segments = characters.Length + 1;
+        byte[] subtable = Join(
+            Words(4, 16 + (8 * segments), 0, 2 * segments, 0, 0, 0),
+            Words([.. characters, 0xFFFF]), Words(0),
+            Words([.. characters, 0xFFFF]),
+            Words([.. characters.Select((c, i) => i + 1 - c), 1]),
+            Words(new int[segments]));
+        byte[] cmap = Join(Words(0, 1, 3, 1), Longs(12), subtable);
 
         // Every glyph is a small square.
         byte[] square = Pad(Join(Words(1, 0, 0, 100, 100, 3, 0), [1, 1, 1, 1], Words(0, 100, 0, -100, 0, 0, 100, 0)));

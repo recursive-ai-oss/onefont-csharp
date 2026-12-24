@@ -111,9 +111,105 @@ internal static class AatCases
 
     private static byte[] Identity() => Simple(Subtable(4, Noncontextual(6, (26, 26))));
 
+    private static byte[] Kerned(params byte[][] subtables) => Build(("morx", Identity()), ("kerx", Kerx(subtables)));
+
+    private static byte[] OldKern(params byte[][] subtables) => Build(("morx", Identity()), ("kern", AatFont.Kern(subtables)));
+
+    // kerx format 1: pushes 'A' and 'B', and at 'C' gives them the values listed.
+    private static byte[] Stacked(uint coverage, params int[] values) => Kerned(AatFont.KerxSubtable(
+        1,
+        State(
+            [(1, 4), (2, 5), (3, 6)],
+            [[0, 0, 0, 0, 1, 1, 2], [0, 0, 0, 0, 1, 1, 2]],
+            [Words(0, 0, 0xFFFF), Words(0, 0x8000, 0xFFFF), Words(0, 0, 0)],
+            4, data => Longs(data), Words(values)),
+        coverage));
+
+    // kern format 1 (Apple): 16-bit offsets, byte classes, states named by their offset.
+    private static byte[] StackedOld(int coverage, params int[] values)
+    {
+        const int Header = 10;
+        byte[] classes = [.. Words(1, 3), 4, 4, 5, 0];
+        int states = Header + classes.Length;
+        int entries = states + 16;
+        int table = entries + 12;
+        byte[] rows = [0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0];
+        return OldKern(KernSubtable(1, Join(Words(8, Header, states, entries, table), classes, rows, Words(states, 0, states, 0x8000, states, table), Words(values)), coverage));
+    }
+
+    private static byte[] StartKern()
+    {
+        const int Header = 10;
+        byte[] classes = [.. Words(1, 1), 4, 0];
+        int states = Header + classes.Length;
+        int entries = states + (3 * 6);
+        int values = entries + (5 * 4);
+        byte[] rows = [0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 3, 0, 0, 0, 1, 0, 4, 0];
+        return OldKern(KernSubtable(1, Join(Words(6, Header, states, entries, values), classes, rows, Words(states, 0, states + 12, 0, states, 0x8000 | values, states, 0x8000 | (values + 2), states, 0x8000 | (values + 4)), Words(-99, -199, -299))));
+    }
+
+    // kerx format 4: marks an 'A' and attaches a following 'B' to it with the action given.
+    private static byte[] Attached(uint type, int action, byte[] actions) => Build(
+        ("morx", Identity()),
+        ("kerx", Kerx(AatFont.KerxSubtable(4, State(
+            [(1, 4), (2, 5)],
+            [[0, 0, 0, 0, 1, 2], [0, 0, 0, 0, 1, 2]],
+            [Words(0, 0, 0xFFFF), Words(0, 0x8000, 0xFFFF), Words(0, 0, action)],
+            4, data => Longs(((long)type << 30) | (uint)data), actions)))),
+        ("ankr", Ankr((1, [(0, 0), (100, 700)]), (2, [(0, 0), (20, 10)]))));
+
     private static byte[] Positioning() => LayoutFont.Table(true, [new("kern", 0)], [new LookupSpec(2, 0, new Bytes().U16(1, 12, 4, 0, 1, 18).Add(LayoutFont.Coverage(1)).U16(1, 2, -200 & 0xFFFF))]);
 
     private static byte[] Substitution() => LayoutFont.Table(false, [new("liga", 0)], [new LookupSpec(1, 0, new Bytes().U16(2, 8, 1, 45).Add(LayoutFont.Coverage(1)))]);
+
+    // A morx table that deletes 'D', before a kern or kerx table.
+    private static byte[] DeletingD() => AatFont.Simple(AatFont.Subtable(4, AatFont.Noncontextual(6, (4, 0xFFFF))));
+
+    private static byte[] Deleted(string tag, byte[] table) => Build(("morx", DeletingD()), (tag, table));
+
+    // A state machine that pushes and moves an 'A' only after it has seen a deleted glyph.
+    private static byte[] AfterDeletedOld()
+    {
+        byte[] classes = [.. Words(1, 1), 4, 0];
+        byte[] rows = [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0];
+        return Deleted("kern", AatFont.Kern(KernSubtable(1, Join(Words(6, 10, 16, 28, 40), classes, rows, Words(16, 0, 22, 0, 16, 0x8000 | 40), Words(-99)))));
+    }
+
+    // Pushes a deleted glyph itself and gives it a value.
+    private static byte[] OnDeleted()
+    {
+        byte[] classes = [.. Words(1, 1), 4, 0];
+        byte[] rows = [0, 0, 1, 0, 0, 0];
+        return Deleted("kern", AatFont.Kern(KernSubtable(1, Join(Words(6, 10, 16, 22, 30), classes, rows, Words(16, 0, 16, 0x8000 | 30), Words(-99)))));
+    }
+
+    private static byte[] AfterDeleted() => Deleted("kerx", Kerx(AatFont.KerxSubtable(1, State(
+        [(1, 4)],
+        [[0, 0, 1, 0, 0], [0, 0, 0, 0, 2]],
+        [Words(0, 0, 0xFFFF), Words(1, 0, 0xFFFF), Words(0, 0x8000, 0)],
+        4, data => Longs(data), Words(-98, 0xFFFF)))));
+
+    // Arabic and Hebrew letters and marks, and the composed letters; a font built without one of those does not compose it.
+    private static readonly int[] Characters =
+    [
+        0x20, 0x05B0, 0x05B4, 0x05B7, 0x05BC, 0x05BD, 0x05C1, 0x05C4, 0x05C5, 0x05D1, 0x05D7, 0x05D9, 0x05DC, 0x05E9, 0x0623, 0x0627, 0x0628,
+        0x064E, 0x0650, 0x0651, 0x0654, 0x06E3, 0xFB1D, 0xFB2A, 0xFB2C, 0xFB31, 0xFB49,
+    ];
+
+    private static byte[] Marked() => BuildFor(Characters, ("morx", Identity()));
+
+    // With a kerx table (an empty one here) only some points are composed.
+    private static byte[] Positioned() => BuildFor(Characters, ("morx", Identity()), ("kerx", Kerx(AatFont.KerxSubtable(0, Pairs()))));
+
+    // Apple's kern table positions no marks, so this font still composes.
+    private static byte[] Kerning() => BuildFor(Characters, ("morx", Identity()), ("kern", AatFont.Kern(KernSubtable(0, KernPairs()))));
+
+    private static byte[] Bare() => BuildFor([.. Characters.Where(c => c is not (0x0623 or >= 0xFB1D))], ("morx", Identity()));
+
+    // Three rows and columns of kerning values; row and column 0 are for glyphs that do not kern.
+    private static readonly int[] Grid = [0, 0, 0, 0, -100 & 0xFFFF, 0, 0, 0, 50];
+
+    private static readonly byte[] Pairs01 = Pairs((1, 2, -100), (2, 3, 50));
 
     public static readonly AatCase[] All =
     [
@@ -157,12 +253,92 @@ internal static class AatCases
         new("stay-after-end", () => Stay1(1 << 5), "CA"),
         new("stay-after-long", () => Stay1(1 << 5), "ACCCCCCCC"),
         new("contextual-end-current", () => Font(Subtable(1, AatFont.Contextual([(1, 4)], [[1, 0, 0, 0, 0], [1, 0, 0, 0, 0]], [(0, 0, -1, -1), (0, 0, -1, 0)], Lookup(6, (3, 44))))), "AC"),
+        new("kerx1-odd", () => Stacked(0, -31, -50, 0xFFFF), "ABCD"),
+        new("kerx1-short", () => Stacked(0, -30, 0xFFFF), "ABCD"),
         new("features-default", () => Selected(), "ABC"),
         new("features-on", () => Selected(), "ABC", Features: "smcp=1 ss01=1"),
         new("features-off", () => Selected(), "ABC", Features: "liga=0"),
         new("features-on-off", () => Selected(), "ABC", Features: "smcp=0 ss01=0 liga=1"),
         new("vertical-only-off", () => Font(Subtable(4, Noncontextual(6, (1, 40)), coverage: Vertical)), "AB"),
+        new("marks-shadda", Marked, "\u0628\u064E\u0651", Rtl: true),
+        new("marks-hamza", Marked, "\u0627\u064E\u0654", Rtl: true),
+        new("marks-hamza-after-shadda", Marked, "\u0627\u0651\u0654", Rtl: true),
+        new("marks-hamza-missing", Bare, "\u0627\u0651\u0654", Rtl: true),
+        new("marks-modifiers", Marked, "\u0628\u0650\u0654\u06E3", Rtl: true),
+        new("marks-no-letter", Marked, "\u0020\u064E\u0651", Rtl: true),
+        new("marks-two-letters", Marked, "\u0628\u064E\u0651\u0628\u0650\u0651", Rtl: true),
+        new("marks-hebrew-order", Marked, "\u05D7\u05B0\u05BC", Rtl: true),
+        new("marks-hebrew-shin", Marked, "\u05E9\u05BC\u05C1", Rtl: true),
+        new("marks-hebrew-bet", Marked, "\u05D1\u05B7\u05BC", Rtl: true),
+        new("marks-hebrew-positioned-vowel", Positioned, "\u05D9\u05B4", Rtl: true),
+        new("marks-hebrew-positioned-dagesh", Positioned, "\u05D1\u05B7\u05BC", Rtl: true),
+        new("marks-hebrew-vowel", Marked, "\u05D9\u05B4", Rtl: true),
+        new("marks-hebrew-kern", Kerning, "\u05D1\u05BC", Rtl: true),
+        new("marks-positioned-hamza", Positioned, "\u0627\u0651\u0654", Rtl: true),
+        new("marks-positioned-shadda", Positioned, "\u0628\u064E\u0651", Rtl: true),
+        new("marks-hebrew-bare", Bare, "\u05E9\u05B7\u05C1", Rtl: true),
+        new("marks-hebrew-meteg", Marked, "\u05DC\u05B7\u05B4\u05BD", Rtl: true),
+        new("marks-hebrew-accents-alone", Marked, "\u05D7\u05C4\u05C5", Rtl: true),
+        new("marks-hebrew-accents", Marked, "\u05D7\u05C4\u05C5\u05B0", Rtl: true),
+        new("deleted-kerx0", () => Deleted("kerx", Kerx(AatFont.KerxSubtable(0, Pairs01))), "ADBDC"),
+        new("deleted-kern0", () => Deleted("kern", AatFont.Kern(KernSubtable(0, KernPairs((1, 2, -100), (2, 3, 50))))), "ADBDC"),
+        new("deleted-kern1", AfterDeletedOld, "DA"),
+        new("deleted-kern1-after", AfterDeletedOld, "AD"),
+        new("deleted-kern1-rtl", AfterDeletedOld, "AD", Rtl: true),
+        new("deleted-kerx1", AfterDeleted, "DA"),
+        new("deleted-kern1-pushed", OnDeleted, "ADB"),
+        new("deleted-kerx4", () => Build(("morx", DeletingD()), ("kerx", Kerx(AatFont.KerxSubtable(4, State(
+            [(1, 4), (2, 5)],
+            [[0, 0, 0, 0, 1, 2], [0, 0, 0, 0, 1, 2]],
+            [Words(0, 0, 0xFFFF), Words(0, 0x8000, 0xFFFF), Words(0, 0, 0)],
+            4, data => Longs((1L << 30) | (uint)data), Words(1, 1))))), ("ankr", Ankr((1, [(0, 0), (100, 700)]), (2, [(0, 0), (20, 10)])))), "ADBC"),
+        new("kerx0", () => Kerned(AatFont.KerxSubtable(0, Pairs01)), "ABCA"),
+        new("kerx0-rtl", () => Kerned(AatFont.KerxSubtable(0, Pairs01)), "CBA", Rtl: true),
+        new("kerx0-off", () => Kerned(AatFont.KerxSubtable(0, Pairs01)), "ABCA", Features: "kern=0"),
+        new("kerx0-cross", () => Kerned(AatFont.KerxSubtable(0, Pairs((1, 2, 100)), 0x40000000)), "ABCA"),
+        new("kerx2", () => Kerned(AatFont.KerxSubtable(2, Join(
+            Longs(6, 28, 44, 64),
+            Pad16(Lookup(8, (1, 6), (2, 12))),
+            Pad20(Lookup(8, (2, 2), (3, 4))),
+            Words(Grid)))), "ABCA"),
+        new("kerx6", () => Kerned(AatFont.KerxSubtable(6, Join(
+            Longs(0), Words(3, 3), Longs(32, 48, 64),
+            Pad16(Lookup(8, (1, 3), (2, 6))),
+            Pad16(Lookup(8, (2, 1), (3, 2))),
+            Words(Grid)))), "ABCA"),
+        new("kerx1", () => Stacked(0, -30 & 0xFFFE, (-50 & 0xFFFF) | 1), "ABCD"),
+        new("kerx1-end", () => Stacked(0, -30 & 0xFFFE, -50 & 0xFFFE, 0xFFFF), "ABCD"),
+        new("kerx1-rtl", () => Stacked(0, -30 & 0xFFFE, (-50 & 0xFFFF) | 1), "DCBA", Rtl: true),
+        new("kerx1-cross", () => Stacked(0x40000000, 100, 201), "ABCD"),
+        new("kerx4-anchors", () => Attached(1, 1, Words(0, 0, 1, 1)), "ABC"),
+        new("kerx4-coordinates", () => Attached(2, 1, Words(0, 0, 0, 0, 100, 700, 20, 10)), "ABC"),
+        new("kern0", () => OldKern(KernSubtable(0, KernPairs((1, 2, -100), (2, 3, 50)))), "ABCA"),
+        new("kern1", () => StackedOld(0, -30 & 0xFFFE, (-50 & 0xFFFF) | 1), "ABCD"),
+        new("kern1-cross", () => StackedOld(0x4000, 100, 201), "ABCD"),
+        new("kern1-rtl", () => StackedOld(0, -30 & 0xFFFE, (-50 & 0xFFFF) | 1), "DCBA", Rtl: true),
+        new("kern1-cross-rtl", () => StackedOld(0x4000, 100, 201), "DCBA", Rtl: true),
+        new("kern0-rtl", () => OldKern(KernSubtable(0, KernPairs((1, 2, -100), (2, 3, 50)))), "ACBA", Rtl: true),
+        new("kern1-cross-reset", () => StackedOld(0x4000, 101), "ABCDABCD"),
+        new("kern1-cross-end", () => StackedOld(0x4000, 100, 201), "ABCDD"),
+        new("start-morx", () => Font(Subtable(1, AatFont.Contextual([(1, 4)], [[0, 0, 1, 0, 2], [0, 0, 1, 0, 3], [0, 0, 1, 0, 4]], [(0, 0, -1, -1), (2, 0, -1, -1), (0, 0, -1, 0), (0, 0, -1, 1), (0, 0, -1, 2)], Lookup(6, (1, 40)), Lookup(6, (1, 41)), Lookup(6, (1, 42))))), "A"),
+        new("start-kern", () => StartKern(), "A"),
+        new("start-kern-rtl", () => StartKern(), "A", Rtl: true),
+        new("kern2", () => OldKern(KernSubtable(2, Join(
+            Words(6, 16, 24, 32),
+            Words(1, 2, 38, 44),
+            Words(2, 2, 2, 4),
+            Words(Grid)))), "ABCA"),
+        new("kern3", () => OldKern(KernSubtable(3, Join(
+            Words(Glyphs), [3, 3, 3, 0], Words(0, -100 & 0xFFFF, 50),
+            [.. Enumerable.Range(0, Glyphs).Select(g => (byte)(g is 1 or 2 ? g : 0))],
+            [.. Enumerable.Range(0, Glyphs).Select(g => (byte)(g is 2 or 3 ? g - 1 : 0))],
+            [0, 0, 0, 0, 1, 0, 0, 0, 2]))), "ABCA"),
         new("gpos-under-morx", () => Build(("morx", Identity()), ("GPOS", Positioning())), "ABAB"),
+        new("kerx-over-gpos", () => Build(("morx", Identity()), ("kerx", Kerx(AatFont.KerxSubtable(0, Pairs((2, 1, -70))))), ("GPOS", Positioning())), "ABAB"),
         new("morx-over-gsub", () => Build(("morx", Identity()), ("GSUB", Substitution())), "AB"),
     ];
+
+    private static byte[] Pad16(byte[] b) => Join(b, new byte[16 - b.Length]);
+
+    private static byte[] Pad20(byte[] b) => Join(b, new byte[20 - b.Length]);
 }

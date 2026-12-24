@@ -97,7 +97,7 @@ internal static class TextShaper
             script = runScript;
             ScriptShaper shaper = ShaperFor(runScript);
 
-            // A morx table takes the text as typed: no script shaper splits or reorders it first.
+            // A morx table takes the text as typed: no script shaper splits or reorders it first (AatMarks has the one exception).
             GlyphBuffer? buffer = face.Aat is null ? shaper.BuildRun(face, codePoints.Slice(start, end - start), clusters.Slice(start, end - start)) : null;
             if (buffer is null)
             {
@@ -110,6 +110,11 @@ internal static class TextShaper
                     int glyph = face.GetGlyphIndex(cp);
                     byte cls = classes ? (byte)layout.Gdef!.GlyphClass(glyph) : (Scripts.IsMark(cp) ? (byte)Gdef.ClassMark : (byte)Gdef.ClassBase);
                     buffer.Add(new GlyphInfo { Glyph = glyph, Cluster = clusters[k], CodePoint = cp, Class = cls });
+                }
+
+                if (face.Aat is not null)
+                {
+                    AatMarks.Apply(face, buffer);
                 }
             }
 
@@ -247,9 +252,14 @@ internal static class TextShaper
         }
 
         // A face with a morx table is shaped through it even when it also has GSUB, as macOS does.
+        // kerx takes the place of GPOS. Apple's kern table applies when GPOS does not kern.
+        KerxTable? kerx = aat?.Kerx;
+        bool positioned = kerx is null && layout.Gpos is not null && plan.Gpos.Length > 0;
+        KerxTable? aatKern = kerx ?? (positioned && plan.HasGposKern ? null : aat?.Kern);
         if (aat is not null)
         {
-            AatSubstitution.Apply(aat.Morx, aat, buffer, face.NumGlyphs, features, rtl, vertical, scratch.Budget, textLength);
+            bool keepDeleted = aatKern is not null && !positioned;
+            AatSubstitution.Apply(aat.Morx, aat, buffer, face.NumGlyphs, features, rtl, vertical, scratch.Budget, textLength, keepDeleted);
             SetClasses(face, buffer);
         }
 
@@ -288,6 +298,11 @@ internal static class TextShaper
         buffer.AllocatePositions();
         for (int i = 0; i < count; i++)
         {
+            if (aat is not null && buffer[i].Glyph == AatSubstitution.Deleted)
+            {
+                continue;
+            }
+
             buffer.Pos[i].XAdvance = face.GetAdvance(buffer[i].Glyph);
             if (vertical)
             {
@@ -297,7 +312,6 @@ internal static class TextShaper
             }
         }
 
-        bool positioned = layout.Gpos is not null && plan.Gpos.Length > 0;
         if (positioned && layout.Gpos is { } gpos)
         {
             scratch.GetEngine(true, gpos, layout.Gdef, buffer, face.NumGlyphs, textLength, rtl).Run(plan.Gpos);
@@ -341,9 +355,14 @@ internal static class TextShaper
             Engine.ResolveAttachments(buffer, vertical);
         }
 
-        // The legacy kern table is horizontal pair kerning: a vertical run never uses it.
-        if (!vertical && !plan.HasGposKern && face.HasLegacyKerning && (!features.TryGet(Tag.Kern, out int kern) || kern != 0))
+        bool kerning = !features.TryGet(Tag.Kern, out int kern) || kern != 0;
+        if (aatKern is not null)
         {
+            AatPositioning.Apply(aat!, aatKern, buffer, face.NumGlyphs, rtl, vertical, kerning, scratch.Budget);
+        }
+        else if (!vertical && !plan.HasGposKern && face.HasLegacyKerning && kerning)
+        {
+            // The legacy kern table is horizontal pair kerning: a vertical run never uses it.
             for (int i = 0; i + 1 < count; i++)
             {
                 if (buffer[i].Glyph != 0)
@@ -357,6 +376,11 @@ internal static class TextShaper
         {
             ref GlyphInfo info = ref buffer[i];
             ref GlyphPos pos = ref buffer.Pos[i];
+            if (aat is not null && info.Glyph == AatSubstitution.Deleted)
+            {
+                continue;
+            }
+
             if (info.CodePoint is 0x200D or 0x200C && IsOwnGlyph(face, in info))
             {
                 // A zero width joiner or non-joiner only shapes its neighbors (Unicode 5.21, default ignorable code points); it is not drawn. A glyph a substitution made (a ligature

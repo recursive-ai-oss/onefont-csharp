@@ -199,18 +199,97 @@ internal sealed class MorxTable
     }
 }
 
+/// <summary>One kerning subtable of a <c>kerx</c> table or of Apple's version 1.0 <c>kern</c> table.</summary>
+/// <remarks><c>Start</c>: Where the subtable's header starts in the table; offsets in formats 0, 2, 3 and 6 count from here.
+/// <c>Length</c>: The length of the whole subtable.
+/// <c>Body</c>: Where the format's own data starts, after the subtable header.</remarks>
+internal readonly record struct KerxSubtable(int Start, int Length, int Body, int Format, bool Vertical, bool CrossStream, bool Backwards);
+
+/// <summary>The extended kerning table (<c>kerx</c>) or Apple's version 1.0 <c>kern</c> table, which shares its formats.</summary>
+internal sealed class KerxTable
+{
+    private const int MaxSubtables = 4096;
+
+    private KerxTable(ReadOnlyMemory<byte> data, bool extended, KerxSubtable[] subtables)
+    {
+        Data = data;
+        Extended = extended;
+        Subtables = subtables;
+    }
+
+    public ReadOnlyMemory<byte> Data { get; }
+
+    /// <summary>True for <c>kerx</c>: 32-bit state tables and offsets.</summary>
+    public bool Extended { get; }
+
+    public KerxSubtable[] Subtables { get; }
+
+    public static KerxTable? Create(ReadOnlyMemory<byte> table, bool extended)
+    {
+        ReadOnlySpan<byte> d = table.Span;
+        if (d.Length < 8)
+        {
+            return null;
+        }
+
+        // kerx: a 16-bit version (2 to 4). Apple's kern: the 32-bit version 1.0. The Microsoft kern table (version 0) is not this.
+        if (extended ? BinaryPrimitives.ReadUInt16BigEndian(d) is < 2 or > 4 : BinaryPrimitives.ReadUInt32BigEndian(d) != 0x00010000)
+        {
+            return null;
+        }
+
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(d.Slice(4));
+        int header = extended ? 12 : 8;
+        var list = new List<KerxSubtable>();
+        long at = 8;
+        for (uint i = 0; i < count && list.Count < MaxSubtables && at <= d.Length - header; i++)
+        {
+            ReadOnlySpan<byte> h = d.Slice((int)at);
+            long length = BinaryPrimitives.ReadUInt32BigEndian(h);
+            if (length < header)
+            {
+                break;
+            }
+
+            length = Math.Min(length, d.Length - at);
+            uint coverage = extended ? BinaryPrimitives.ReadUInt32BigEndian(h.Slice(4)) : (uint)BinaryPrimitives.ReadUInt16BigEndian(h.Slice(4)) << 16;
+            int format = extended ? (int)(coverage & 0xFF) : h[5];
+
+            // Variation kerning (vectors per tuple) is not read.
+            bool variation = (coverage & 0x20000000) != 0 || (extended && BinaryPrimitives.ReadUInt32BigEndian(h.Slice(8)) != 0);
+            if (!variation)
+            {
+                list.Add(new KerxSubtable((int)at, (int)length, (int)at + header, format, (coverage & 0x80000000) != 0, (coverage & 0x40000000) != 0, extended && (coverage & 0x10000000) != 0));
+            }
+
+            at += length;
+        }
+
+        return list.Count > 0 ? new KerxTable(table, extended, [.. list]) : null;
+    }
+}
+
 /// <summary>The AAT tables of a face that is shaped through <c>morx</c>.</summary>
 internal sealed class AatTables
 {
+    private readonly ReadOnlyMemory<byte> _ankr;
     private readonly ReadOnlyMemory<byte> _feat;
 
-    private AatTables(MorxTable morx, ReadOnlyMemory<byte> feat)
+    private AatTables(MorxTable morx, KerxTable? kerx, KerxTable? kern, ReadOnlyMemory<byte> ankr, ReadOnlyMemory<byte> feat)
     {
         Morx = morx;
+        Kerx = kerx;
+        Kern = kern;
+        _ankr = ankr;
         _feat = feat;
     }
 
     public MorxTable Morx { get; }
+
+    public KerxTable? Kerx { get; }
+
+    /// <summary>Apple's version 1.0 <c>kern</c> table, or null.</summary>
+    public KerxTable? Kern { get; }
 
     public static AatTables? Create(IReadOnlyDictionary<uint, ReadOnlyMemory<byte>> tables)
     {
@@ -219,8 +298,45 @@ internal sealed class AatTables
             return null;
         }
 
+        tables.TryGetValue(Be.Tag("kerx"), out ReadOnlyMemory<byte> kerx);
+        tables.TryGetValue(Be.Tag("kern"), out ReadOnlyMemory<byte> kern);
+        tables.TryGetValue(Be.Tag("ankr"), out ReadOnlyMemory<byte> ankr);
         tables.TryGetValue(Be.Tag("feat"), out ReadOnlyMemory<byte> feat);
-        return new AatTables(morx, feat);
+        return new AatTables(morx, KerxTable.Create(kerx, true), KerxTable.Create(kern, false), ankr, feat);
+    }
+
+    /// <summary>Anchor point <paramref name="index"/> of a glyph from <c>ankr</c>.</summary>
+    public bool TryGetAnchor(int glyph, int index, int numGlyphs, out int x, out int y)
+    {
+        x = y = 0;
+        ReadOnlySpan<byte> d = _ankr.Span;
+        if (d.Length < 12)
+        {
+            return false;
+        }
+
+        uint lookup = BinaryPrimitives.ReadUInt32BigEndian(d.Slice(4));
+        long data = BinaryPrimitives.ReadUInt32BigEndian(d.Slice(8));
+        if (lookup >= d.Length || !AatLookup.TryGet(d.Slice((int)lookup), glyph, numGlyphs, 2, out uint offset))
+        {
+            return false;
+        }
+
+        long at = data + offset;
+        if (at > d.Length - 4 || (uint)index >= BinaryPrimitives.ReadUInt32BigEndian(d.Slice((int)at)))
+        {
+            return false;
+        }
+
+        at += 4 + ((long)index * 4);
+        if (at > d.Length - 4)
+        {
+            return false;
+        }
+
+        x = BinaryPrimitives.ReadInt16BigEndian(d.Slice((int)at));
+        y = BinaryPrimitives.ReadInt16BigEndian(d.Slice((int)at + 2));
+        return true;
     }
 
     /// <summary>The selector a feature type has when nothing is asked for, from <c>feat</c>; 0 when the table does not say.</summary>

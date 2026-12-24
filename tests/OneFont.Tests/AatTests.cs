@@ -4,8 +4,8 @@ namespace OneFont.Tests;
 
 /// <summary>
 /// Fonts with a morx table, built here. The expected glyphs and positions are what CoreText gives for the same bytes, except: CoreText
-/// ignores a noncontextual lookup of format 10, and drops glyph numbers past the last glyph only from drawing. Clusters are ours: they
-/// never run backwards, so glyphs that a table moves past each other share one.
+/// ignores a noncontextual lookup of format 10, drops glyph numbers past the last glyph only from drawing, and keeps kerning when
+/// "kern=0" asks for none. Clusters are ours: they never run backwards, so glyphs that a table moves past each other share one.
 /// </summary>
 public class AatTests
 {
@@ -76,6 +76,62 @@ public class AatTests
         ["vertical-only-off"] = "1@0,0/0 2@510,0/1 w=1030",
         ["gpos-under-morx"] = "1@0,0/0 2@310,0/1 1@830,0/2 2@1140,0/3 w=1660",
         ["morx-over-gsub"] = "1@0,0/0 2@510,0/1 w=1030",
+        ["kerx1-odd"] = "1@-50,0/0 2@429,0/1 3@949,0/2 4@1479,0/3 w=2019",
+        ["kerx1-short"] = "1@0,0/0 2@480,0/1 3@1000,0/2 4@1530,0/3 w=2070",
+        ["marks-shadda"] = "18@0,0/0 20@0,0/0 17@0,0/0 w=670",
+        ["marks-hamza"] = "18@0,0/0 15@0,0/0 w=650",
+        ["marks-hamza-after-shadda"] = "20@0,0/0 15@0,0/0 w=650",
+        ["marks-hamza-missing"] = "20@0,0/0 19@0,0/0 15@0,0/0 w=650",
+        ["marks-modifiers"] = "19@0,0/0 21@0,0/0 22@0,0/0 17@0,0/0 w=670",
+        ["marks-no-letter"] = "20@0,0/0 18@0,0/0 1@0,0/0 w=510",
+        ["marks-two-letters"] = "19@0,0/3 20@0,0/3 17@0,0/3 18@670,0/0 20@670,0/0 17@670,0/0 w=1340",
+        ["marks-hebrew-order"] = "2@0,0/0 5@0,0/0 11@0,0/0 w=610",
+        ["marks-hebrew-shin"] = "25@0,0/0 w=750",
+        ["marks-hebrew-bet"] = "4@0,0/0 26@0,0/0 w=760",
+        ["marks-hebrew-positioned-vowel"] = "3@0,0/0 12@0,0/0 w=620",
+        ["marks-hebrew-positioned-dagesh"] = "4@0,0/0 5@0,0/0 10@0,0/0 w=600",
+        ["marks-hebrew-vowel"] = "23@0,0/0 w=730",
+        ["marks-hebrew-kern"] = "26@0,0/0 w=760",
+        ["marks-positioned-hamza"] = "20@0,0/0 15@0,0/0 w=650",
+        ["marks-positioned-shadda"] = "18@0,0/0 20@0,0/0 17@0,0/0 w=670",
+        ["marks-hebrew-bare"] = "4@0,0/0 7@0,0/0 14@0,0/0 w=640",
+        ["marks-hebrew-meteg"] = "3@0,0/0 6@0,0/0 4@0,0/0 13@0,0/0 w=630",
+        ["marks-hebrew-accents-alone"] = "9@0,0/0 8@0,0/0 11@0,0/0 w=610",
+        ["marks-hebrew-accents"] = "8@0,0/0 9@0,0/0 2@0,0/0 11@0,0/0 w=610",
+        ["deleted-kerx0"] = "1@0,0/0 2@410,0/2 3@980,0/4 w=1510",
+        ["deleted-kern0"] = "1@0,0/0 2@410,0/2 3@980,0/4 w=1510",
+        ["deleted-kern1"] = "1@-100,0/0 w=410",
+        ["deleted-kern1-after"] = "1@0,0/0 w=510",
+        ["deleted-kern1-rtl"] = "1@-100,0/0 w=410",
+        ["deleted-kerx1"] = "1@-98,0/0 w=412",
+        ["deleted-kern1-pushed"] = "1@0,0/0 2@510,0/2 w=1030",
+        ["deleted-kerx4"] = "1@0,0/0 2@80,690/2 3@1030,0/3 w=1560",
+        ["kerx0"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kerx0-rtl"] = "1@0,0/2 2@410,0/1 3@980,0/0 w=1510",
+        ["kerx0-off"] = "1@0,0/0 2@510,0/1 3@1030,0/2 1@1560,0/3 w=2070",
+        ["kerx0-cross"] = "1@0,0/0 2@510,100/1 3@1030,100/2 1@1560,100/3 w=2070",
+        ["kerx2"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kerx6"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kerx1"] = "1@-49,0/0 2@431,0/1 3@951,0/2 4@1481,0/3 w=2021",
+        ["kerx1-end"] = "1@-50,0/0 2@430,0/1 3@950,0/2 4@1480,0/3 w=2020",
+        ["kerx1-rtl"] = "1@-49,0/3 2@431,0/2 3@951,0/1 4@1481,0/0 w=2021",
+        ["kerx1-cross"] = "1@0,201/0 2@510,301/1 3@1030,301/2 4@1560,301/3 w=2100",
+        ["kerx4-anchors"] = "1@0,0/0 2@80,690/1 3@1030,0/2 w=1560",
+        ["kerx4-coordinates"] = "1@0,0/0 2@80,690/1 3@1030,0/2 w=1560",
+        ["kern0"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kern1"] = "1@-50,0/0 2@430,0/1 3@950,0/2 4@1480,0/3 w=2020",
+        ["kern1-cross"] = "1@0,200/0 2@510,300/1 3@1030,300/2 4@1560,300/3 w=2100",
+        ["kern1-rtl"] = "1@-50,0/3 2@430,0/2 3@950,0/1 4@1480,0/0 w=2020",
+        ["kern1-cross-rtl"] = "1@0,200/3 2@510,300/2 3@1030,300/1 4@1560,300/0 w=2100",
+        ["kern0-rtl"] = "1@0,0/3 2@410,0/2 3@980,0/1 1@1510,0/0 w=2020",
+        ["kern1-cross-reset"] = "1@0,0/0 2@510,100/1 3@1030,100/2 4@1560,100/3 1@2100,100/4 2@2610,200/5 3@3130,200/6 4@3660,200/7 w=4200",
+        ["kern1-cross-end"] = "1@0,200/0 2@510,300/1 3@1030,300/2 4@1560,300/3 4@2100,300/4 w=2640",
+        ["start-morx"] = "40@0,0/0 w=900",
+        ["start-kern"] = "1@-100,0/0 w=410",
+        ["start-kern-rtl"] = "1@-100,0/0 w=410",
+        ["kern2"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kern3"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kerx-over-gpos"] = "1@0,0/0 2@510,0/1 1@960,0/2 2@1470,0/3 w=1990",
     };
 
     public static TheoryData<string> Names => [.. Expected.Keys];
@@ -126,22 +182,78 @@ public class AatTests
     }
 
     [Fact]
+    public void TurningARunRoundIsPaidFor()
+    {
+        // State tables that stop at once, in alternating directions, before a substitution of 'A'.
+        byte[] stops = AatFont.Subtable(0, new byte[16]);
+        byte[] turned = AatFont.Subtable(0, new byte[16], coverage: 0x40000000);
+        byte[] last = AatFont.Subtable(4, AatFont.Noncontextual(6, (1, 2)));
+        byte[] font = AatFont.Build(("morx", AatFont.Simple([.. Enumerable.Range(0, 4000).Select(i => (i & 1) == 0 ? turned : stops), last])));
+
+        Assert.StartsWith("2@", new AatCase("short", () => font, "A").Shape(), StringComparison.Ordinal);
+        Assert.StartsWith("1@", new AatCase("long", () => font, new string('A', 100_000)).Shape(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GlyphsMovedByInsertionsArePaidFor()
+    {
+        // A machine that stays at the last glyph and inserts at both ends of the run.
+        int[][] states = [[0, 0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0, 0], [2, 2, 2, 2, 2, 3, 2], [0, 0, 0, 0, 0, 4, 0]];
+        byte[] insertion = AatFont.Insertion(
+            [(1, 4), (2, 5), (3, 6)],
+            states,
+            [(0, 0, 0, 0), (2, 0x8000, 0, 0), (2, 0, 0, 0), (3, 0x4000, 0, 0), (3, 0x4000 | 0x0800 | 0x0400 | (1 << 5) | 1, 0, 0)],
+            2);
+        byte[] font = AatFont.Build(("morx", AatFont.Simple(AatFont.Subtable(5, insertion))));
+
+        Assert.InRange(Count(font, "A" + new string('C', 99_998) + "B"), 100_001, 105_000);
+    }
+
+    [Fact]
+    public void FourByteLookupValuePastTheGlyphNumbersIsIgnored()
+    {
+        byte[] lookup = AatFont.Join(AatFont.Words(10, 4, 1, 1), AatFont.Longs(0xFFFFFFFF));
+        byte[] font = AatFont.Build(("morx", AatFont.Simple(AatFont.Subtable(4, lookup))));
+
+        Assert.Equal("1@0,0/0 2@510,0/1 w=1030", new AatCase("four-byte", () => font, "AB").Shape());
+    }
+
+    [Fact]
+    public void KerningSubtablesOfTheOtherDirectionArePaidFor()
+    {
+        byte[] vertical = AatFont.KernSubtable(0, AatFont.KernPairs((1, 1, 5)), 0x8000);
+        byte[] horizontal = AatFont.KernSubtable(0, AatFont.KernPairs((1, 1, -100)));
+        byte[] font = AatFont.Build(
+            ("morx", AatFont.Simple(AatFont.Subtable(4, AatFont.Noncontextual(6, (2, 3))))),
+            ("kern", AatFont.Kern([.. Enumerable.Repeat(vertical, 4000), horizontal])));
+
+        // Every "AA" is a run of its own between the Greek letters; the later ones find the call's budget used up.
+        var run = new ShapedRun();
+        TextShaping.ShapeRun(string.Concat(Enumerable.Repeat("AA\u03B1", 20_000)), FontFace.Load(font), run);
+        Assert.Equal(410, run.Glyphs[0].XAdvance);
+        Assert.Equal(510, run.Glyphs[^3].XAdvance);
+    }
+
+    [Fact]
     public void DamagedTablesNeverThrow()
     {
         foreach (AatCase c in AatCases.All)
         {
             byte[] font = c.Font();
-            (int at, int length) = Table(font, "morx");
-            for (int i = at; i < at + length; i++)
+            foreach (string tag in (string[])["morx", "kerx", "kern", "ankr"])
             {
-                byte keep = font[i];
-                foreach (byte value in (byte[])[0, 1, 0x7F, 0xFF])
+                (int at, int length) = Table(font, tag);
+                for (int i = at; i < at + length; i++)
                 {
-                    font[i] = value;
-                    Count(font, c.Text);
-                }
+                    byte keep = font[i];
+                    foreach (byte value in (byte[])[0, 1, 0x7F, 0xFF])
+                    {
+                        font[i] = value;
+                        Count(font, c.Text);
+                    }
 
-                font[i] = keep;
+                    font[i] = keep;
+                }
             }
         }
     }
@@ -149,7 +261,8 @@ public class AatTests
     [Fact]
     public void ShapingAWarmedUpMorxRunAllocatesNothing()
     {
-        var faces = AatCases.All.Where(c => c.Name is "ligature-mark-between" or "contextual" or "rearrange1" or "insert-both" or "features-on" or "ligature-rtl-layout")
+        var faces = AatCases.All.Where(c => c.Name is "ligature-mark-between" or "contextual" or "rearrange1" or "insert-both" or "features-on" or "ligature-rtl-layout"
+            or "kerx1" or "kern1-cross" or "kerx4-anchors" or "marks-hamza" or "marks-hebrew-shin" or "deleted-kern0")
             .Select(c => (Face: FontFace.Load(c.Font()), c.Text, c.Rtl)).ToArray();
         var run = new ShapedRun();
         var options = new ShapingOptions();
@@ -181,6 +294,6 @@ public class AatTests
             }
         }
 
-        throw new InvalidOperationException(tag);
+        return default;
     }
 }
