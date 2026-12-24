@@ -272,7 +272,7 @@ internal static class LayoutFont
     /// A TrueType font of <paramref name="advances"/>.Length glyphs (all empty outlines). Character 'A'+i maps to glyph i+1, so glyph
     /// ids can be written as letters.
     /// </summary>
-    public static byte[] Font(int[] advances, byte[]? gdef = null, byte[]? gsub = null, byte[]? gpos = null, byte[]? kern = null)
+    public static byte[] Font(int[] advances, byte[]? gdef = null, byte[]? gsub = null, byte[]? gpos = null, byte[]? kern = null, byte[]? fvar = null)
     {
         int n = advances.Length;
         byte[] head = new byte[54];
@@ -316,6 +316,11 @@ internal static class LayoutFont
         if (gpos is not null)
         {
             tables.Add(("GPOS", gpos));
+        }
+
+        if (fvar is not null)
+        {
+            tables.Add(("fvar", fvar));
         }
 
         if (kern is not null)

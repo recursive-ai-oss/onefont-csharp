@@ -94,7 +94,7 @@ internal sealed partial class Engine
 
         int outer = Be.U16(d, device);
 
-        // A delta set may name tens of thousands of regions of many axes each: sixteen region axes are one unit of work.
+        // Sixteen regions of a delta are one unit of work.
         Charge(store.Cost(outer) >> 4);
         delta = store.Delta(outer, Be.U16(d, device + 2), _gdef.Coordinates);
         return true;

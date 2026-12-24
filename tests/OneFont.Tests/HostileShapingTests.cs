@@ -268,6 +268,58 @@ public class HostileShapingTests
         }
     }
 
+    [Theory]
+    [InlineData(32, 8, true)] // many axes, few regions: ordinary work, every lookup applies
+    [InlineData(1, 64, false)] // sixteen regions are a unit, so these deltas use the run's other-work budget up
+    public void VariationDeltasAreWorkByTheirRegions(int axes, int regions, bool allApply)
+    {
+        const int Lookups = 500;
+
+        var fvar = new Bytes().U16(1, 0, 16, 2, axes, 20, 0, 4 + (4 * axes));
+        for (int a = 0; a < axes; a++)
+        {
+            fvar.Add(LayoutFont.Tag($"ax{a / 10}{a % 10}")).U32(100u << 16).U32(400u << 16).U32(900u << 16).U16(0, 256);
+        }
+
+        // Every region peaks at the first axis' maximum; only the first one has a delta, of 1.
+        var list = new Bytes().U16(axes, regions);
+        for (int r = 0; r < regions; r++)
+        {
+            for (int a = 0; a < axes; a++)
+            {
+                list.U16(0, a == 0 ? 0x4000 : 0, a == 0 ? 0x4000 : 0);
+            }
+        }
+
+        var data = new Bytes().U16(1, 0, regions);
+        for (int r = 0; r < regions; r++)
+        {
+            data.U16(r);
+        }
+
+        var deltas = new byte[regions + (regions % 2)];
+        deltas[0] = 1;
+        data.Add(deltas);
+        var store = new Bytes().U16(1).U32(12).U16(1).U32((uint)(12 + list.Length)).Add(list).Add(data);
+        byte[] gdef = new Bytes().U16(1, 3, 0, 0, 0, 0, 0).U32(18).Add(store);
+
+        // Single positioning: an x advance of 0 with four variation indices, all pointing at the same delta.
+        byte[] position = new Bytes().U16(1, 16, 0x00F4, 0, 22, 22, 22, 22).Add(LayoutFont.Coverage(1)).U16(0, 0, 0x8000);
+        byte[] gpos = LayoutFont.Table(true, [new FeatureSpec("kern", [.. Enumerable.Range(0, Lookups)])], [.. Enumerable.Repeat(new LookupSpec(1, 0, position), Lookups)]);
+        FontFace face = FontFace.Load(LayoutFont.Font(Advances, gdef, null, gpos, null, fvar)).WithVariations(new FontVariation("ax00", 900));
+
+        IReadOnlyList<ShapedCluster> clusters = TextShaping.ShapeRun(new string('A', 100), face);
+        int advance = clusters[^1].Glyphs[0].XAdvance;
+        if (allApply)
+        {
+            Assert.Equal(Advances[1] + Lookups, advance);
+        }
+        else
+        {
+            Assert.InRange(advance, Advances[1] + 1, Advances[1] + Lookups - 1);
+        }
+    }
+
     // A GSUB whose one feature lists `count` lookups that all point at the same lookup table.
     private static byte[] SharedLookups(int count, Bytes lookup, LookupSpec? then = null)
     {
