@@ -189,6 +189,23 @@ internal static class AatCases
         [Words(0, 0, 0xFFFF), Words(1, 0, 0xFFFF), Words(0, 0x8000, 0)],
         4, data => Longs(data), Words(-98, 0xFFFF)))));
 
+    // Arabic and Hebrew letters and marks, and the composed letters; a font built without one of those does not compose it.
+    private static readonly int[] Characters =
+    [
+        0x20, 0x05B0, 0x05B4, 0x05B7, 0x05BC, 0x05BD, 0x05C1, 0x05C4, 0x05C5, 0x05D1, 0x05D7, 0x05D9, 0x05DC, 0x05E9, 0x0623, 0x0627, 0x0628,
+        0x064E, 0x0650, 0x0651, 0x0654, 0x06E3, 0xFB1D, 0xFB2A, 0xFB2C, 0xFB31, 0xFB49,
+    ];
+
+    private static byte[] Marked() => BuildFor(Characters, ("morx", Identity()));
+
+    // With a kerx table (an empty one here) only some points are composed.
+    private static byte[] Positioned() => BuildFor(Characters, ("morx", Identity()), ("kerx", Kerx(AatFont.KerxSubtable(0, Pairs()))));
+
+    // Apple's kern table positions no marks, so this font still composes.
+    private static byte[] Kerning() => BuildFor(Characters, ("morx", Identity()), ("kern", AatFont.Kern(KernSubtable(0, KernPairs()))));
+
+    private static byte[] Bare() => BuildFor([.. Characters.Where(c => c is not (0x0623 or >= 0xFB1D))], ("morx", Identity()));
+
     // Three rows and columns of kerning values; row and column 0 are for glyphs that do not kern.
     private static readonly int[] Grid = [0, 0, 0, 0, -100 & 0xFFFF, 0, 0, 0, 50];
 
@@ -243,6 +260,26 @@ internal static class AatCases
         new("features-off", () => Selected(), "ABC", Features: "liga=0"),
         new("features-on-off", () => Selected(), "ABC", Features: "smcp=0 ss01=0 liga=1"),
         new("vertical-only-off", () => Font(Subtable(4, Noncontextual(6, (1, 40)), coverage: Vertical)), "AB"),
+        new("marks-shadda", Marked, "\u0628\u064E\u0651", Rtl: true),
+        new("marks-hamza", Marked, "\u0627\u064E\u0654", Rtl: true),
+        new("marks-hamza-after-shadda", Marked, "\u0627\u0651\u0654", Rtl: true),
+        new("marks-hamza-missing", Bare, "\u0627\u0651\u0654", Rtl: true),
+        new("marks-modifiers", Marked, "\u0628\u0650\u0654\u06E3", Rtl: true),
+        new("marks-no-letter", Marked, "\u0020\u064E\u0651", Rtl: true),
+        new("marks-two-letters", Marked, "\u0628\u064E\u0651\u0628\u0650\u0651", Rtl: true),
+        new("marks-hebrew-order", Marked, "\u05D7\u05B0\u05BC", Rtl: true),
+        new("marks-hebrew-shin", Marked, "\u05E9\u05BC\u05C1", Rtl: true),
+        new("marks-hebrew-bet", Marked, "\u05D1\u05B7\u05BC", Rtl: true),
+        new("marks-hebrew-positioned-vowel", Positioned, "\u05D9\u05B4", Rtl: true),
+        new("marks-hebrew-positioned-dagesh", Positioned, "\u05D1\u05B7\u05BC", Rtl: true),
+        new("marks-hebrew-vowel", Marked, "\u05D9\u05B4", Rtl: true),
+        new("marks-hebrew-kern", Kerning, "\u05D1\u05BC", Rtl: true),
+        new("marks-positioned-hamza", Positioned, "\u0627\u0651\u0654", Rtl: true),
+        new("marks-positioned-shadda", Positioned, "\u0628\u064E\u0651", Rtl: true),
+        new("marks-hebrew-bare", Bare, "\u05E9\u05B7\u05C1", Rtl: true),
+        new("marks-hebrew-meteg", Marked, "\u05DC\u05B7\u05B4\u05BD", Rtl: true),
+        new("marks-hebrew-accents-alone", Marked, "\u05D7\u05C4\u05C5", Rtl: true),
+        new("marks-hebrew-accents", Marked, "\u05D7\u05C4\u05C5\u05B0", Rtl: true),
         new("deleted-kerx0", () => Deleted("kerx", Kerx(AatFont.KerxSubtable(0, Pairs01))), "ADBDC"),
         new("deleted-kern0", () => Deleted("kern", AatFont.Kern(KernSubtable(0, KernPairs((1, 2, -100), (2, 3, 50))))), "ADBDC"),
         new("deleted-kern1", AfterDeletedOld, "DA"),

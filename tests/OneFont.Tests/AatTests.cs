@@ -78,6 +78,26 @@ public class AatTests
         ["morx-over-gsub"] = "1@0,0/0 2@510,0/1 w=1030",
         ["kerx1-odd"] = "1@-50,0/0 2@429,0/1 3@949,0/2 4@1479,0/3 w=2019",
         ["kerx1-short"] = "1@0,0/0 2@480,0/1 3@1000,0/2 4@1530,0/3 w=2070",
+        ["marks-shadda"] = "18@0,0/0 20@0,0/0 17@0,0/0 w=670",
+        ["marks-hamza"] = "18@0,0/0 15@0,0/0 w=650",
+        ["marks-hamza-after-shadda"] = "20@0,0/0 15@0,0/0 w=650",
+        ["marks-hamza-missing"] = "20@0,0/0 19@0,0/0 15@0,0/0 w=650",
+        ["marks-modifiers"] = "19@0,0/0 21@0,0/0 22@0,0/0 17@0,0/0 w=670",
+        ["marks-no-letter"] = "20@0,0/0 18@0,0/0 1@0,0/0 w=510",
+        ["marks-two-letters"] = "19@0,0/3 20@0,0/3 17@0,0/3 18@670,0/0 20@670,0/0 17@670,0/0 w=1340",
+        ["marks-hebrew-order"] = "2@0,0/0 5@0,0/0 11@0,0/0 w=610",
+        ["marks-hebrew-shin"] = "25@0,0/0 w=750",
+        ["marks-hebrew-bet"] = "4@0,0/0 26@0,0/0 w=760",
+        ["marks-hebrew-positioned-vowel"] = "3@0,0/0 12@0,0/0 w=620",
+        ["marks-hebrew-positioned-dagesh"] = "4@0,0/0 5@0,0/0 10@0,0/0 w=600",
+        ["marks-hebrew-vowel"] = "23@0,0/0 w=730",
+        ["marks-hebrew-kern"] = "26@0,0/0 w=760",
+        ["marks-positioned-hamza"] = "20@0,0/0 15@0,0/0 w=650",
+        ["marks-positioned-shadda"] = "18@0,0/0 20@0,0/0 17@0,0/0 w=670",
+        ["marks-hebrew-bare"] = "4@0,0/0 7@0,0/0 14@0,0/0 w=640",
+        ["marks-hebrew-meteg"] = "3@0,0/0 6@0,0/0 4@0,0/0 13@0,0/0 w=630",
+        ["marks-hebrew-accents-alone"] = "9@0,0/0 8@0,0/0 11@0,0/0 w=610",
+        ["marks-hebrew-accents"] = "8@0,0/0 9@0,0/0 2@0,0/0 11@0,0/0 w=610",
         ["deleted-kerx0"] = "1@0,0/0 2@410,0/2 3@980,0/4 w=1510",
         ["deleted-kern0"] = "1@0,0/0 2@410,0/2 3@980,0/4 w=1510",
         ["deleted-kern1"] = "1@-100,0/0 w=410",
@@ -189,7 +209,7 @@ public class AatTests
     public void ShapingAWarmedUpMorxRunAllocatesNothing()
     {
         var faces = AatCases.All.Where(c => c.Name is "ligature-mark-between" or "contextual" or "rearrange1" or "insert-both" or "features-on" or "ligature-rtl-layout"
-            or "kerx1" or "kern1-cross" or "kerx4-anchors" or "deleted-kern0")
+            or "kerx1" or "kern1-cross" or "kerx4-anchors" or "marks-hamza" or "marks-hebrew-shin" or "deleted-kern0")
             .Select(c => (Face: FontFace.Load(c.Font()), c.Text, c.Rtl)).ToArray();
         var run = new ShapedRun();
         var options = new ShapingOptions();

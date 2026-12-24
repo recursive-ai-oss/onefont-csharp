@@ -97,7 +97,7 @@ internal static class TextShaper
             script = runScript;
             ScriptShaper shaper = ShaperFor(runScript);
 
-            // A morx table takes the text as typed: no script shaper splits or reorders it first.
+            // A morx table takes the text as typed: no script shaper splits or reorders it first (AatMarks has the one exception).
             GlyphBuffer? buffer = face.Aat is null ? shaper.BuildRun(face, codePoints.Slice(start, end - start), clusters.Slice(start, end - start)) : null;
             if (buffer is null)
             {
@@ -110,6 +110,11 @@ internal static class TextShaper
                     int glyph = face.GetGlyphIndex(cp);
                     byte cls = classes ? (byte)layout.Gdef!.GlyphClass(glyph) : (Scripts.IsMark(cp) ? (byte)Gdef.ClassMark : (byte)Gdef.ClassBase);
                     buffer.Add(new GlyphInfo { Glyph = glyph, Cluster = clusters[k], CodePoint = cp, Class = cls });
+                }
+
+                if (face.Aat is not null)
+                {
+                    AatMarks.Apply(face, buffer);
                 }
             }
 

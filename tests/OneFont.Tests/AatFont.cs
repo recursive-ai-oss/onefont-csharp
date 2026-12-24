@@ -3,7 +3,8 @@ using System.Buffers.Binary;
 namespace OneFont.Tests;
 
 /// <summary>
-/// Builds small TrueType fonts with AAT tables. 'A' to 'Z' map to glyphs 1 to 26; glyphs 27 to 59 have no character. Every glyph g
+/// Builds small TrueType fonts with AAT tables. Unless a test names other characters, 'A' to 'Z' map to glyphs 1 to 26 and
+/// glyphs 27 to 59 have none. Every glyph g
 /// advances 500 + 10 g units, so a position says which glyphs came before it.
 /// </summary>
 internal static class AatFont
@@ -209,7 +210,14 @@ internal static class AatFont
         return Join(Words(0, 0), Longs(12, 12 + lookup.Length), lookup, [.. data]);
     }
 
-    public static byte[] Build(params (string Tag, byte[] Data)[] extra)
+    public static byte[] Build(params (string Tag, byte[] Data)[] extra) => BuildFor([.. Enumerable.Range('A', 26)], extra);
+
+    // A character that is a combining mark gets a glyph with no advance, as fonts give their marks.
+    private static bool IsMark(int[] characters, int glyph) =>
+        glyph >= 1 && glyph <= characters.Length && char.GetUnicodeCategory((char)characters[glyph - 1]) == System.Globalization.UnicodeCategory.NonSpacingMark;
+
+    /// <summary>Like <see cref="Build"/>, with <paramref name="characters"/>, in ascending order, as glyphs 1 and up.</summary>
+    public static byte[] BuildFor(int[] characters, params (string Tag, byte[] Data)[] extra)
     {
         byte[] head = new byte[54];
         Longs(0x00010000, 0x00010000, 0, 0x5F0F3CF5).CopyTo(head, 0);
@@ -224,10 +232,17 @@ internal static class AatFont
         byte[] maxp = new byte[32];
         Longs(0x00010000).CopyTo(maxp, 0);
         Words(Glyphs, 4, 1, 0, 0, 2).CopyTo(maxp, 4);
-        byte[] hmtx = Join([.. Enumerable.Range(0, Glyphs).Select(g => Words(500 + (10 * g), 0))]);
+        byte[] hmtx = Join([.. Enumerable.Range(0, Glyphs).Select(g => Words(IsMark(characters, g) ? 0 : 500 + (10 * g), 0))]);
 
-        // cmap format 4: 'A' to 'Z'.
-        byte[] cmap = Join(Words(0, 1, 3, 1), Longs(12), Words(4, 32, 0, 4, 4, 1, 0), Words(90, 0xFFFF), Words(0), Words(65, 0xFFFF), Words(1 - 65, 1), Words(0, 0));
+        // cmap format 4: a segment for each character, and the closing one.
+        int segments = characters.Length + 1;
+        byte[] subtable = Join(
+            Words(4, 16 + (8 * segments), 0, 2 * segments, 0, 0, 0),
+            Words([.. characters, 0xFFFF]), Words(0),
+            Words([.. characters, 0xFFFF]),
+            Words([.. characters.Select((c, i) => i + 1 - c), 1]),
+            Words(new int[segments]));
+        byte[] cmap = Join(Words(0, 1, 3, 1), Longs(12), subtable);
 
         // Every glyph is a small square.
         byte[] square = Pad(Join(Words(1, 0, 0, 100, 100, 3, 0), [1, 1, 1, 1], Words(0, 100, 0, -100, 0, 0, 100, 0)));
