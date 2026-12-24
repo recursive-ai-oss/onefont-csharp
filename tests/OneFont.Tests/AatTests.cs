@@ -4,8 +4,8 @@ namespace OneFont.Tests;
 
 /// <summary>
 /// Fonts with a morx table, built here. The expected glyphs and positions are what CoreText gives for the same bytes, except: CoreText
-/// ignores a noncontextual lookup of format 10, and drops glyph numbers past the last glyph only from drawing. Clusters are ours: they
-/// never run backwards, so glyphs that a table moves past each other share one.
+/// ignores a noncontextual lookup of format 10, drops glyph numbers past the last glyph only from drawing, and keeps kerning when
+/// "kern=0" asks for none. Clusters are ours: they never run backwards, so glyphs that a table moves past each other share one.
 /// </summary>
 public class AatTests
 {
@@ -76,6 +76,42 @@ public class AatTests
         ["vertical-only-off"] = "1@0,0/0 2@510,0/1 w=1030",
         ["gpos-under-morx"] = "1@0,0/0 2@310,0/1 1@830,0/2 2@1140,0/3 w=1660",
         ["morx-over-gsub"] = "1@0,0/0 2@510,0/1 w=1030",
+        ["kerx1-odd"] = "1@-50,0/0 2@429,0/1 3@949,0/2 4@1479,0/3 w=2019",
+        ["kerx1-short"] = "1@0,0/0 2@480,0/1 3@1000,0/2 4@1530,0/3 w=2070",
+        ["deleted-kerx0"] = "1@0,0/0 2@410,0/2 3@980,0/4 w=1510",
+        ["deleted-kern0"] = "1@0,0/0 2@410,0/2 3@980,0/4 w=1510",
+        ["deleted-kern1"] = "1@-100,0/0 w=410",
+        ["deleted-kern1-after"] = "1@0,0/0 w=510",
+        ["deleted-kern1-rtl"] = "1@-100,0/0 w=410",
+        ["deleted-kerx1"] = "1@-98,0/0 w=412",
+        ["deleted-kern1-pushed"] = "1@0,0/0 2@510,0/2 w=1030",
+        ["deleted-kerx4"] = "1@0,0/0 2@80,690/2 3@1030,0/3 w=1560",
+        ["kerx0"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kerx0-rtl"] = "1@0,0/2 2@410,0/1 3@980,0/0 w=1510",
+        ["kerx0-off"] = "1@0,0/0 2@510,0/1 3@1030,0/2 1@1560,0/3 w=2070",
+        ["kerx0-cross"] = "1@0,0/0 2@510,100/1 3@1030,100/2 1@1560,100/3 w=2070",
+        ["kerx2"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kerx6"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kerx1"] = "1@-49,0/0 2@431,0/1 3@951,0/2 4@1481,0/3 w=2021",
+        ["kerx1-end"] = "1@-50,0/0 2@430,0/1 3@950,0/2 4@1480,0/3 w=2020",
+        ["kerx1-rtl"] = "1@-49,0/3 2@431,0/2 3@951,0/1 4@1481,0/0 w=2021",
+        ["kerx1-cross"] = "1@0,201/0 2@510,301/1 3@1030,301/2 4@1560,301/3 w=2100",
+        ["kerx4-anchors"] = "1@0,0/0 2@80,690/1 3@1030,0/2 w=1560",
+        ["kerx4-coordinates"] = "1@0,0/0 2@80,690/1 3@1030,0/2 w=1560",
+        ["kern0"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kern1"] = "1@-50,0/0 2@430,0/1 3@950,0/2 4@1480,0/3 w=2020",
+        ["kern1-cross"] = "1@0,200/0 2@510,300/1 3@1030,300/2 4@1560,300/3 w=2100",
+        ["kern1-rtl"] = "1@-50,0/3 2@430,0/2 3@950,0/1 4@1480,0/0 w=2020",
+        ["kern1-cross-rtl"] = "1@0,200/3 2@510,300/2 3@1030,300/1 4@1560,300/0 w=2100",
+        ["kern0-rtl"] = "1@0,0/3 2@410,0/2 3@980,0/1 1@1510,0/0 w=2020",
+        ["kern1-cross-reset"] = "1@0,0/0 2@510,100/1 3@1030,100/2 4@1560,100/3 1@2100,100/4 2@2610,200/5 3@3130,200/6 4@3660,200/7 w=4200",
+        ["kern1-cross-end"] = "1@0,200/0 2@510,300/1 3@1030,300/2 4@1560,300/3 4@2100,300/4 w=2640",
+        ["start-morx"] = "40@0,0/0 w=900",
+        ["start-kern"] = "1@-100,0/0 w=410",
+        ["start-kern-rtl"] = "1@-100,0/0 w=410",
+        ["kern2"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kern3"] = "1@0,0/0 2@410,0/1 3@980,0/2 1@1510,0/3 w=2020",
+        ["kerx-over-gpos"] = "1@0,0/0 2@510,0/1 1@960,0/2 2@1470,0/3 w=1990",
     };
 
     public static TheoryData<string> Names => [.. Expected.Keys];
@@ -131,17 +167,20 @@ public class AatTests
         foreach (AatCase c in AatCases.All)
         {
             byte[] font = c.Font();
-            (int at, int length) = Table(font, "morx");
-            for (int i = at; i < at + length; i++)
+            foreach (string tag in (string[])["morx", "kerx", "kern", "ankr"])
             {
-                byte keep = font[i];
-                foreach (byte value in (byte[])[0, 1, 0x7F, 0xFF])
+                (int at, int length) = Table(font, tag);
+                for (int i = at; i < at + length; i++)
                 {
-                    font[i] = value;
-                    Count(font, c.Text);
-                }
+                    byte keep = font[i];
+                    foreach (byte value in (byte[])[0, 1, 0x7F, 0xFF])
+                    {
+                        font[i] = value;
+                        Count(font, c.Text);
+                    }
 
-                font[i] = keep;
+                    font[i] = keep;
+                }
             }
         }
     }
@@ -149,7 +188,8 @@ public class AatTests
     [Fact]
     public void ShapingAWarmedUpMorxRunAllocatesNothing()
     {
-        var faces = AatCases.All.Where(c => c.Name is "ligature-mark-between" or "contextual" or "rearrange1" or "insert-both" or "features-on" or "ligature-rtl-layout")
+        var faces = AatCases.All.Where(c => c.Name is "ligature-mark-between" or "contextual" or "rearrange1" or "insert-both" or "features-on" or "ligature-rtl-layout"
+            or "kerx1" or "kern1-cross" or "kerx4-anchors" or "deleted-kern0")
             .Select(c => (Face: FontFace.Load(c.Font()), c.Text, c.Rtl)).ToArray();
         var run = new ShapedRun();
         var options = new ShapingOptions();
@@ -181,6 +221,6 @@ public class AatTests
             }
         }
 
-        throw new InvalidOperationException(tag);
+        return default;
     }
 }

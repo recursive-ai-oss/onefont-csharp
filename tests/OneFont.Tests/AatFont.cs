@@ -168,6 +168,47 @@ internal static class AatFont
         return Join(Longs(0x00010000), Words(features.Length, 0), Longs(0), [.. records], [.. settings]);
     }
 
+    public static byte[] KerxSubtable(int format, byte[] body, uint coverage = 0)
+    {
+        body = Pad(body);
+        return Join(Longs(12 + body.Length, coverage | (uint)format, 0), body);
+    }
+
+    public static byte[] Kerx(params byte[][] subtables) => Join(Words(2, 0), Longs(subtables.Length), Join(subtables));
+
+    public static byte[] Pairs(params (int Left, int Right, int Value)[] pairs) =>
+        Join(Longs(pairs.Length, 0, 0, 0), Join([.. pairs.Select(p => Words(p.Left, p.Right, p.Value))]), Words(0xFFFF, 0xFFFF, 0));
+
+    public static byte[] Kern(params byte[][] subtables) => Join(Longs(0x00010000, subtables.Length), Join(subtables));
+
+    public static byte[] KernSubtable(int format, byte[] body, int coverage = 0)
+    {
+        body = Pad(body);
+        return Join(Longs(8 + body.Length), Words(coverage | format, 0), body);
+    }
+
+    public static byte[] KernPairs(params (int Left, int Right, int Value)[] pairs) =>
+        Join(Words(pairs.Length, 0, 0, 0), Join([.. pairs.Select(p => Words(p.Left, p.Right, p.Value))]), Words(0xFFFF, 0xFFFF, 0));
+
+    /// <summary>An <c>ankr</c> table with the anchor points of the listed glyphs, in ascending order.</summary>
+    public static byte[] Ankr(params (int Glyph, (int X, int Y)[] Points)[] glyphs)
+    {
+        var data = new List<byte>();
+        var map = new List<(int, int)>();
+        foreach ((int glyph, (int X, int Y)[] points) in glyphs)
+        {
+            map.Add((glyph, data.Count));
+            data.AddRange(Longs(points.Length));
+            foreach ((int x, int y) in points)
+            {
+                data.AddRange(Words(x, y));
+            }
+        }
+
+        byte[] lookup = Pad(Lookup(6, [.. map]));
+        return Join(Words(0, 0), Longs(12, 12 + lookup.Length), lookup, [.. data]);
+    }
+
     public static byte[] Build(params (string Tag, byte[] Data)[] extra)
     {
         byte[] head = new byte[54];

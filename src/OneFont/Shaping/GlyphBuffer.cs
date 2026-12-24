@@ -213,13 +213,13 @@ internal sealed class GlyphBuffer
     }
 
     /// <summary>Removes, in one pass, every record whose glyph is <paramref name="limit"/> or above.</summary>
-    public void RemoveGlyphsFrom(int limit)
+    public void RemoveGlyphsFrom(int limit, int keep = -1)
     {
         GlyphInfo[] a = Info;
         int kept = 0;
         for (int i = 0; i < _count; i++)
         {
-            if (a[i].Glyph < limit)
+            if (a[i].Glyph < limit || a[i].Glyph == keep)
             {
                 a[kept++] = a[i];
             }

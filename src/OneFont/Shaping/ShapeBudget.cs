@@ -35,10 +35,11 @@ internal sealed class ShapeBudget
     public long GposVisits;
     public long Added;
 
-    /// <summary>Transitions of the <c>morx</c> state machines and glyphs they move.</summary>
+    /// <summary>Transitions and glyphs moved by <c>morx</c>, and by <c>kerx</c> or Apple's <c>kern</c>, counted apart.</summary>
     public long AatSubstitutionWork;
+    public long AatPositioningWork;
 
-    /// <summary>What one run of <paramref name="glyphs"/> glyphs may spend of <c>morx</c> after <paramref name="spent"/> in the call.</summary>
+    /// <summary>What one run of <paramref name="glyphs"/> glyphs may spend of an AAT table after <paramref name="spent"/> in the call.</summary>
     public long AatRunLimit(int glyphs, long spent) => Math.Max(0, Math.Min(65536 + (1024L * glyphs), MaxExtra - spent));
 
     /// <summary>The variation regions this call summed for rows over many regions.</summary>
@@ -53,7 +54,7 @@ internal sealed class ShapeBudget
     {
         Rows.Reset();
         GsubWork = GposWork = GsubExtra = GposExtra = GsubVisits = GposVisits = Added = 0;
-        AatSubstitutionWork = 0;
+        AatSubstitutionWork = AatPositioningWork = 0;
         long n = Math.Max(textLength, 1);
         MaxWork = Math.Max(MinWork, WorkPerCharacter * n);
         MaxExtra = Math.Max(MinWork, ExtraPerCharacter * n);

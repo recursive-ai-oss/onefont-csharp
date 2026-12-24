@@ -9,7 +9,7 @@ namespace OneFont.Shaping;
 /// </summary>
 internal ref struct AatSubstitution
 {
-    private const int Deleted = 0xFFFF;
+    public const int Deleted = 0xFFFF;
     private const int DontAdvance = 0x4000;
 
     // The glyphs a ligature subtable remembers, and the glyphs one ligature is made of; older ones are forgotten.
@@ -45,7 +45,7 @@ internal ref struct AatSubstitution
     }
 
     /// <summary>Runs the table over <paramref name="buffer"/>, which holds the run in logical order and is left in logical order.</summary>
-    public static void Apply(MorxTable morx, AatTables tables, GlyphBuffer buffer, int numGlyphs, FeatureSet features, bool rtl, bool vertical, ShapeBudget budget, int textLength)
+    public static void Apply(MorxTable morx, AatTables tables, GlyphBuffer buffer, int numGlyphs, FeatureSet features, bool rtl, bool vertical, ShapeBudget budget, int textLength, bool keepDeleted)
     {
         var run = new AatSubstitution(buffer, numGlyphs, budget, textLength);
         Span<uint> requested = features.Count <= 32 ? stackalloc uint[(2 * 32) + 1] : new uint[(2 * features.Count) + 1];
@@ -110,8 +110,9 @@ internal ref struct AatSubstitution
             Reverse(buffer);
         }
 
-        // Deleted glyphs go, and so do numbers past the last glyph that no later subtable replaced: they draw nothing and take no room.
-        buffer.RemoveGlyphsFrom(numGlyphs);
+        // Numbers past the last glyph that no later subtable replaced go: they draw nothing and take no room. Deleted glyphs go too,
+        // unless a kerx or kern table follows: its state machines see them (class 2), as CoreText's do.
+        buffer.RemoveGlyphsFrom(numGlyphs, keepDeleted ? Deleted : -1);
         budget.AatSubstitutionWork += run._start - run._left;
     }
 
