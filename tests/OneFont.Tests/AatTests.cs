@@ -1,0 +1,186 @@
+using System.Buffers.Binary;
+
+namespace OneFont.Tests;
+
+/// <summary>
+/// Fonts with a morx table, built here. The expected glyphs and positions are what CoreText gives for the same bytes, except: CoreText
+/// ignores a noncontextual lookup of format 10, and drops glyph numbers past the last glyph only from drawing. Clusters are ours: they
+/// never run backwards, so glyphs that a table moves past each other share one.
+/// </summary>
+public class AatTests
+{
+    private static readonly Dictionary<string, string> Expected = new()
+    {
+        ["noncontextual-lookup0"] = "40@0,0/0 2@900,0/1 3@1420,0/2 41@1950,0/3 w=2860",
+        ["noncontextual-lookup2"] = "40@0,0/0 2@900,0/1 3@1420,0/2 41@1950,0/3 w=2860",
+        ["noncontextual-lookup4"] = "40@0,0/0 2@900,0/1 3@1420,0/2 41@1950,0/3 w=2860",
+        ["noncontextual-lookup6"] = "40@0,0/0 2@900,0/1 3@1420,0/2 41@1950,0/3 w=2860",
+        ["noncontextual-lookup8"] = "40@0,0/0 2@900,0/1 3@1420,0/2 41@1950,0/3 w=2860",
+        ["noncontextual-lookup10"] = "40@0,0/0 2@900,0/1 3@1420,0/2 41@1950,0/3 w=2860",
+        ["glyph-past-last"] = "40@0,0/0 3@900,0/2 w=1430",
+        ["ligature-past-last"] = "41@0,0/0 w=910",
+        ["glyph-left-past-last"] = "3@0,0/0 3@530,0/2 w=1060",
+        ["noncontextual-delete"] = "1@0,0/0 3@510,0/2 w=1040",
+        ["ligature-two"] = "30@0,0/0 4@800,0/2 w=1340",
+        ["ligature-three"] = "31@0,0/0 4@810,0/3 w=1350",
+        ["ligature-mark-between"] = "31@0,0/0 4@810,0/1 4@1350,0/3 1@1890,0/5 w=2400",
+        ["ligature-store-first"] = "32@0,0/0 31@820,0/1 4@1630,0/3 w=2170",
+        ["ligature-rtl-layout"] = "30@0,0/0 w=800",
+        ["ligature-rtl-layout-unmatched"] = "2@0,0/1 1@520,0/0 w=1030",
+        ["ligature-rtl-logical"] = "30@0,0/0 w=800",
+        ["ligature-rtl-descending"] = "30@0,0/0 w=800",
+        ["ligature-ltr-descending"] = "30@0,0/0 w=800",
+        ["ligature-ltr-logical-descending"] = "30@0,0/0 w=800",
+        ["contextual"] = "40@0,0/0 41@900,0/1 3@1810,0/2 40@2340,0/3 41@3240,0/4 w=4150",
+        ["contextual-end"] = "3@0,0/0 42@530,0/1 w=1450",
+        ["rearrange1"] = "5@0,0/0 2@550,0/1 3@1070,0/1 4@1600,0/1 1@2140,0/1 6@2650,0/5 w=3210",
+        ["rearrange2"] = "5@0,0/0 4@550,0/1 1@1090,0/1 2@1600,0/1 3@2120,0/1 6@2650,0/5 w=3210",
+        ["rearrange3"] = "5@0,0/0 4@550,0/1 2@1090,0/1 3@1610,0/1 1@2140,0/1 6@2650,0/5 w=3210",
+        ["rearrange4"] = "5@0,0/0 3@550,0/1 4@1080,0/1 1@1620,0/1 2@2130,0/1 6@2650,0/5 w=3210",
+        ["rearrange5"] = "5@0,0/0 3@550,0/1 4@1080,0/1 2@1620,0/1 1@2140,0/1 6@2650,0/5 w=3210",
+        ["rearrange6"] = "5@0,0/0 3@550,0/1 4@1080,0/1 1@1620,0/1 2@2130,0/1 6@2650,0/5 w=3210",
+        ["rearrange7"] = "5@0,0/0 4@550,0/1 3@1090,0/1 1@1620,0/1 2@2130,0/1 6@2650,0/5 w=3210",
+        ["rearrange8"] = "5@0,0/0 3@550,0/1 4@1080,0/1 2@1620,0/1 1@2140,0/1 6@2650,0/5 w=3210",
+        ["rearrange9"] = "5@0,0/0 4@550,0/1 3@1090,0/1 2@1620,0/1 1@2140,0/1 6@2650,0/5 w=3210",
+        ["rearrange10"] = "5@0,0/0 4@550,0/1 3@1090,0/1 1@1620,0/1 2@2130,0/1 6@2650,0/5 w=3210",
+        ["rearrange11"] = "5@0,0/0 4@550,0/1 3@1090,0/1 2@1620,0/1 1@2140,0/1 6@2650,0/5 w=3210",
+        ["rearrange12"] = "5@0,0/0 3@550,0/1 4@1080,0/1 1@1620,0/1 2@2130,0/1 6@2650,0/5 w=3210",
+        ["rearrange13"] = "5@0,0/0 3@550,0/1 4@1080,0/1 2@1620,0/1 1@2140,0/1 6@2650,0/5 w=3210",
+        ["rearrange14"] = "5@0,0/0 4@550,0/1 3@1090,0/1 1@1620,0/1 2@2130,0/1 6@2650,0/5 w=3210",
+        ["rearrange15"] = "5@0,0/0 4@550,0/1 3@1090,0/1 2@1620,0/1 1@2140,0/1 6@2650,0/5 w=3210",
+        ["rearrange-descending"] = "5@0,0/0 2@550,0/1 3@1070,0/1 1@1600,0/1 4@2110,0/1 6@2650,0/5 w=3210",
+        ["insert-current-after"] = "3@0,0/0 1@530,0/1 50@1040,0/1 3@2040,0/2 w=2570",
+        ["insert-current-before"] = "3@0,0/0 50@530,0/1 1@1530,0/1 3@2040,0/2 w=2570",
+        ["insert-current-two-after"] = "3@0,0/0 1@530,0/1 50@1040,0/1 52@2040,0/1 3@3060,0/2 w=3590",
+        ["insert-marked-before"] = "3@0,0/0 53@530,0/1 1@1560,0/1 3@2070,0/2 2@2600,0/3 3@3120,0/4 w=3650",
+        ["insert-marked-after"] = "3@0,0/0 1@530,0/1 53@1040,0/1 3@2070,0/2 2@2600,0/3 3@3120,0/4 w=3650",
+        ["insert-both"] = "3@0,0/0 53@530,0/1 1@1560,0/1 50@2070,0/1 3@3070,0/2 2@3600,0/3 52@4120,0/3 3@5140,0/4 w=5670",
+        ["insert-end"] = "2@0,0/0 3@520,0/1 w=1050",
+        ["insert-descending"] = "3@0,0/0 1@530,0/1 50@1040,0/1 3@2040,0/2 w=2570",
+        ["insert-rtl"] = "3@0,0/2 1@530,0/1 50@1040,0/1 3@2040,0/0 w=2570",
+        ["insert-rtl-logical"] = "3@0,0/2 1@530,0/1 50@1040,0/1 3@2040,0/0 w=2570",
+        ["insert-two-rtl-logical"] = "3@0,0/2 1@530,0/1 50@1040,0/1 52@2040,0/1 3@3060,0/0 w=3590",
+        ["insert-two-descending"] = "3@0,0/0 1@530,0/1 50@1040,0/1 52@2040,0/1 3@3060,0/2 w=3590",
+        ["insert-marked-descending"] = "3@0,0/0 2@530,0/1 3@1050,0/2 53@1580,0/3 1@2610,0/3 3@3120,0/4 w=3650",
+        ["rearrange-rtl"] = "5@0,0/5 2@550,0/1 3@1070,0/1 4@1600,0/1 1@2140,0/1 6@2650,0/0 w=3210",
+        ["rearrange-rtl-logical"] = "6@0,0/5 3@560,0/1 2@1090,0/1 1@1610,0/1 4@2120,0/1 5@2660,0/0 w=3210",
+        ["rearrange9-descending"] = "5@0,0/0 1@550,0/1 3@1060,0/1 2@1590,0/1 4@2110,0/1 6@2650,0/5 w=3210",
+        ["stay-after"] = "3@0,0/0 1@530,0/1 51@1040,0/1 52@2050,0/1 3@3070,0/2 w=3600",
+        ["stay-after-end"] = "3@0,0/0 1@530,0/1 51@1040,0/1 52@2050,0/1 w=3070",
+        ["stay-after-long"] = "1@0,0/0 51@510,0/0 52@1520,0/0 3@2540,0/1 3@3070,0/2 3@3600,0/3 3@4130,0/4 3@4660,0/5 3@5190,0/6 3@5720,0/7 3@6250,0/8 w=6780",
+        ["contextual-end-current"] = "1@0,0/0 3@510,0/1 w=1040",
+        ["features-default"] = "1@0,0/0 41@510,0/1 3@1420,0/2 w=1950",
+        ["features-on"] = "40@0,0/0 41@900,0/1 42@1810,0/2 w=2730",
+        ["features-off"] = "1@0,0/0 2@510,0/1 3@1030,0/2 w=1560",
+        ["features-on-off"] = "1@0,0/0 41@510,0/1 3@1420,0/2 w=1950",
+        ["vertical-only-off"] = "1@0,0/0 2@510,0/1 w=1030",
+        ["gpos-under-morx"] = "1@0,0/0 2@310,0/1 1@830,0/2 2@1140,0/3 w=1660",
+        ["morx-over-gsub"] = "1@0,0/0 2@510,0/1 w=1030",
+    };
+
+    public static TheoryData<string> Names => [.. Expected.Keys];
+
+    private static AatCase Case(string name) => AatCases.All.Single(c => c.Name == name);
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void ShapesAsMacOSDoes(string name) => Assert.Equal(Expected[name], Case(name).Shape());
+
+    [Fact]
+    public void EveryCaseIsExpectedOrBounded() => Assert.Equal(["stay-before"], AatCases.All.Select(c => c.Name).Where(n => !Expected.ContainsKey(n)));
+
+    private static int Count(byte[] font, string text)
+    {
+        var run = new ShapedRun();
+        TextShaping.ShapeRun(text, FontFace.Load(font), run);
+        return run.GlyphCount;
+    }
+
+    [Fact]
+    public void InsertionThatNeverAdvancesStopsAtTheRunsGrowthLimit()
+    {
+        var run = new ShapedRun();
+        TextShaping.ShapeRun("CAC", FontFace.Load(Case("stay-before").Font()), run);
+        Assert.InRange(run.GlyphCount, 100, (8 * 3) + 256);
+    }
+
+    [Fact]
+    public void MachineThatNeverAdvancesStopsWhenTheBudgetIsUsedUp()
+    {
+        // Glyph 'A' keeps the machine where it is; a later subtable still has to find the budget spent.
+        byte[] stuck = AatFont.Subtable(0, AatFont.Rearrangement([(1, 4)], [[0, 0, 0, 0, 1], [0, 0, 0, 0, 1]], (0, 0), (0, 0x4000)));
+        byte[] after = AatFont.Subtable(4, AatFont.Noncontextual(6, (2, 40)));
+        Assert.StartsWith("1@0,0/0 2@", new AatCase("stuck", () => AatFont.Build(("morx", AatFont.Simple(stuck, after))), "AB").Shape(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThousandsOfSubtablesOverALongRunAreBounded()
+    {
+        byte[] one = AatFont.Subtable(4, AatFont.Noncontextual(6, (1, 2)));
+        byte[] last = AatFont.Subtable(4, AatFont.Noncontextual(6, (2, 3)));
+        byte[] font = AatFont.Build(("morx", AatFont.Simple([.. Enumerable.Repeat(one, 5000), last])));
+
+        // 4096 subtables are read; the rest do not run.
+        Assert.StartsWith("2@", new AatCase("many", () => font, "A").Shape(), StringComparison.Ordinal);
+        Assert.Equal(100_000, Count(font, new string('A', 100_000)));
+    }
+
+    [Fact]
+    public void DamagedTablesNeverThrow()
+    {
+        foreach (AatCase c in AatCases.All)
+        {
+            byte[] font = c.Font();
+            (int at, int length) = Table(font, "morx");
+            for (int i = at; i < at + length; i++)
+            {
+                byte keep = font[i];
+                foreach (byte value in (byte[])[0, 1, 0x7F, 0xFF])
+                {
+                    font[i] = value;
+                    Count(font, c.Text);
+                }
+
+                font[i] = keep;
+            }
+        }
+    }
+
+    [Fact]
+    public void ShapingAWarmedUpMorxRunAllocatesNothing()
+    {
+        var faces = AatCases.All.Where(c => c.Name is "ligature-mark-between" or "contextual" or "rearrange1" or "insert-both" or "features-on" or "ligature-rtl-layout")
+            .Select(c => (Face: FontFace.Load(c.Font()), c.Text, c.Rtl)).ToArray();
+        var run = new ShapedRun();
+        var options = new ShapingOptions();
+        options.Features.Add(FontFeature.On("smcp"));
+        long allocated = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            foreach ((FontFace face, string text, bool rtl) in faces)
+            {
+                TextShaping.ShapeRun(text, face, run, rtl, options);
+            }
+
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        Assert.Equal(0, allocated);
+    }
+
+    private static (int Offset, int Length) Table(byte[] font, string tag)
+    {
+        int tables = BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(4));
+        for (int i = 0; i < tables; i++)
+        {
+            ReadOnlySpan<byte> record = font.AsSpan(12 + (16 * i), 16);
+            if (System.Text.Encoding.ASCII.GetString(record[..4]) == tag)
+            {
+                return (BinaryPrimitives.ReadInt32BigEndian(record[8..]), BinaryPrimitives.ReadInt32BigEndian(record[12..]));
+            }
+        }
+
+        throw new InvalidOperationException(tag);
+    }
+}

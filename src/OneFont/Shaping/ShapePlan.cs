@@ -53,6 +53,10 @@ internal sealed class FeatureSet : IEquatable<FeatureSet>
         return items.Count == 0 ? Empty : new FeatureSet(items.ToArray());
     }
 
+    public int Count => _items.Length;
+
+    public (uint Tag, int Value) this[int index] => _items[index];
+
     public bool TryGet(uint tag, out int value)
     {
         foreach ((uint t, int v) in _items)

@@ -17,7 +17,7 @@ Only `FontFormatException` (and `NotSupportedException` from the subsetter for C
     fuzz/run.sh shape 600                        # fuzz for 10 minutes
     fuzz/run.sh replay shape some-input...       # run saved inputs once, without libFuzzer
 
-`run.sh` builds the harness in release mode into `$ONEFONT_FUZZ_WORK/bin`, writes seeds (the committed test fonts with sample text in many scripts, and small fonts followed by text for mutation) into `$ONEFONT_FUZZ_WORK/corpus/shape/`, instruments `OneFont.dll`, and runs libFuzzer. Findings land in `$ONEFONT_FUZZ_WORK/findings/shape/`. `replay` rebuilds without instrumentation.
+`run.sh` builds the harness in release mode into `$ONEFONT_FUZZ_WORK/bin`, writes seeds (the committed test fonts with sample text in many scripts, small fonts followed by text for mutation, and built fonts with `morx` tables) into `$ONEFONT_FUZZ_WORK/corpus/shape/`, instruments `OneFont.dll`, and runs libFuzzer. Findings land in `$ONEFONT_FUZZ_WORK/findings/shape/`. `replay` rebuilds without instrumentation.
 
 The tools:
 

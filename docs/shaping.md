@@ -4,7 +4,7 @@ This page describes behavior that goes beyond the API docs: which tables are rea
 
 ## Shaping
 
-Code points go through the font's character map, then GSUB substitutions, then GPOS positioning. The result is a run of glyphs with advances and offsets in font design units.
+Code points go through the font's character map, then GSUB substitutions, then GPOS positioning. A face with a `morx` table takes another path for substitution (see "Fonts with a morx table"). The result is a run of glyphs with advances and offsets in font design units.
 
 - **Tables.** `GDEF` glyph classes, mark attachment classes and mark glyph sets. `GSUB` lookup types 1 single, 2 multiple, 3 alternate, 4 ligature, 5 context, 6 chained context (all three formats of each), 7 extension and 8 reverse chaining single. `GPOS` types 1 single, 2 pair (formats 1 and 2), 3 cursive, 4 mark-to-base, 5 mark-to-ligature, 6 mark-to-mark, 7 context, 8 chained context and 9 extension. All lookup flags apply: ignore base glyphs, ligatures and marks, mark attachment type, and mark filtering sets (a filtering set wins over an attachment type). Device tables that depend on the pixel size are skipped, since outlines are unhinted. Variation-index tables inside value records and anchors add the instance of a variable font (see "Variable fonts").
 - **Lookup order.** Lookups of the enabled features run in lookup-list order, as the OpenType specification says, in two stages: `ccmp` and `locl` first, then everything else. So `smcp` on `fi` changes the letters to small capitals before `liga` looks for a ligature, and no ligature forms. SixLabors.Fonts ligates first.
@@ -31,10 +31,15 @@ Code points go through the font's character map, then GSUB substitutions, then G
   | Feature variation records and conditions read | 65,536; past it no features are substituted |
   | Subtables listed by the lookups of one table | 2^18; lookups past it, by index, are not applied |
   | Glyphs in one syllable that is still reordered | 256 |
+  | `morx` work on one run | 65,536 + 1,024 per glyph the run starts with, at most the larger of 2^26 and 128 per character |
+  | `morx` work in one call, all runs together | 128 per character, and never less than 2^26 |
+  | `morx` subtables, and feature entries, read | 4,096 each |
+
+  `morx` work is one unit for each transition of a state machine (also one that stays on its glyph), each glyph a noncontextual subtable looks at, each ligature action, each glyph rearranged or inserted, and each subtable considered; moving glyph records to reorder, merge or insert costs a fraction of that. When it is used up, the remaining machines do not run. The growth limits above hold for `morx` insertions; an insertion past them is left out.
 
   A subtable tried is one attempt. A subtable that fails to read counts as 2,048, one of a type the engine cannot use as 1. A lookup passed over because no subtable can start at the glyph counts its subtables against the run and 1 against the call. A subtable passed over because it cannot start at the glyph counts 1 against the run and an eighth against the call. Other work, in units: four ligature entries or components compared, one; four glyphs of a context rule compared, one; each context rule or lookup record past the 64th, one; four ignored glyphs stepped over at once, one; four glyphs a multiple substitution reads, one; 64 glyph records moved by an edit, one; sixteen regions of a variation delta, one (a delta over more than 64 regions is summed once and remembered, and counts one). Questions a syllable shaper asks the font (would this feature change these two glyphs) are charged to the GSUB call sum. Inserting and deleting glyphs inside a run costs time in proportion to the distance from the previous edit, not to the length of the run.
 
-Not done: canonical reordering and composition of combining marks (a mark sequence is shaped as typed; the font's own `ccmp` handles the compositions it has), contour-point anchors, feature ranges inside a string, Apple `morx`/`kerx` layout, and the GSUB/GPOS FeatureVariations table.
+Not done: canonical reordering and composition of combining marks (a mark sequence is shaped as typed; the font's own `ccmp` handles the compositions it has), contour-point anchors, feature ranges inside a string, Apple's `kerx`, `ankr` and version 1.0 `kern` positioning, the `mort` and `trak` tables, and the GSUB/GPOS FeatureVariations table.
 
 The paragraph-level work around the shaper (splitting a paragraph into runs of one direction, dropping format characters, ending a run at a zero width non-joiner, zero width space or soft hyphen, carrying the script from run to run) belongs to the caller. `tests/OneFont.Tests/MiniLayout.cs` is a short, complete example.
 
@@ -52,6 +57,23 @@ What a font can ask for by pointing at the same bytes many times is also bounded
 | Total size of the tables `WebFont` packs | twice the file plus 64 KiB | `FontFormatException` |
 
 A glyph is worked out once, a damaged one too. A CFF `roll` counts one operator for each value it moves, and a CFF2 blend that asks for region scalars one for each region.
+
+## Fonts with a morx table
+
+A face with a `morx` table (version 2 or 3) that has at least one readable subtable is shaped through it, also when it has `GSUB`, as macOS does; `GSUB` is then not used. Faces without one are shaped as described above. This holds on every platform. The reference is Apple's TrueType Reference Manual, and for what it leaves open the behavior of CoreText, observed as a black box on fonts built for the purpose.
+
+- **Text reaches the table as typed.** No script shaper splits, reorders or adds characters first: there is no Thai or Lao SARA AM split, no Indic or Universal Shaping Engine reordering, and no dotted circle. Right-to-left mirroring still applies.
+- **Subtables.** Rearrangement, contextual, ligature, noncontextual and insertion, with lookup formats 0, 2, 4, 6, 8 and 10. Chains and subtables run in table order. A state machine starts in the start-of-text state.
+- **Order.** A subtable walks the glyphs in layout order (left to right on screen, so from the end of a right-to-left run); coverage bit `0x10000000` asks for logical order, and `0x40000000` turns the chosen order round. "Before" and "after" of an insertion, the order of inserted glyphs and the first and last glyph of a rearrangement are those of layout order.
+- **Direction.** Bit `0x80000000` marks a subtable for vertical text only, and `0x20000000` one for both directions.
+- **Glyph numbers.** A lookup value of 0 means no substitution. `0xFFFF` deletes the glyph. Other numbers past the font's last glyph can be used by a font to mark a glyph for a later subtable; any that are left when the table is done are removed.
+- **At the end of the text** a contextual subtable can still substitute the marked glyph, and nothing else: there is no current glyph to substitute or insert at.
+- **Ligatures.** An action marked "last" stores as well. A store deletes the other glyphs popped since the previous store; glyphs between the components stay. A subtable remembers 64 glyphs.
+- **Clusters.** A ligature takes the first of its components' characters. Glyphs that a subtable moves past each other share one cluster, and an inserted glyph joins the cluster of the glyph it was inserted at, so clusters never run backwards. CoreText reports each moved or inserted glyph's own character index.
+- **Features.** `ShapingOptions.Features` are turned into the feature type and selector pairs of Apple's Font Feature Registry, and each chain's feature entries turn subtables on or off, later entries taking precedence; without settings the chain's default flags apply. Turning off a nonexclusive feature asks for its "off" selector; turning off an exclusive one asks for the default selector the `feat` table names. Tags that have a pair: `rlig liga dlig clig hlig vert vrt2 tnum pnum sups subs ordn sinf afrc frac zero mgrk trad smpl jp78 jp83 jp90 expt jp04 hojo nlck tnam onum lnum pwid fwid hwid twid qwid palt halt ruby ital case cpsp ss01`-`ss20 calt swsh cswh smcp pcap c2sc c2pc`. Other tags do nothing. A vertical run asks for vertical substitution unless `vert` or `vrt2` is turned off.
+- **Positioning.** `GPOS` and the version 0 `kern` table (or a format 0 subtable of Apple's version 1.0 table) apply as for any face. On a face `GPOS` does not position, marks keep the advances the font gives them. `kerx`, `ankr` and the other formats of Apple's `kern` are not read, so some of Apple's fonts kern or place marks differently from macOS.
+
+Known differences from CoreText: it ignores a noncontextual lookup of format 10, which is applied here; it stops an insertion that keeps feeding itself at another length; `Kerning = KerningMode.None` turns off kerning here. CoreText also composes some Hebrew letters and points into presentation forms and reorders some Arabic marks before the table sees them, which is not done here.
 
 ## Shaping many runs without allocating
 

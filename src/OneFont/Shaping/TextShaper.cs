@@ -96,7 +96,9 @@ internal static class TextShaper
 
             script = runScript;
             ScriptShaper shaper = ShaperFor(runScript);
-            GlyphBuffer? buffer = shaper.BuildRun(face, codePoints.Slice(start, end - start), clusters.Slice(start, end - start));
+
+            // A morx table takes the text as typed: no script shaper splits or reorders it first.
+            GlyphBuffer? buffer = face.Aat is null ? shaper.BuildRun(face, codePoints.Slice(start, end - start), clusters.Slice(start, end - start)) : null;
             if (buffer is null)
             {
                 buffer = GlyphBuffer.Rent(end - start);
@@ -172,7 +174,9 @@ internal static class TextShaper
 
     private static void ShapeBuffer(FontData face, GlyphBuffer buffer, ScriptShaper shaper, uint script, uint language, FeatureSet features, int textLength, List<ShapedRunGlyph> output, bool rtl, bool vertical)
     {
-        if (shaper.Reorders && buffer.Count > 2 * ChunkGlyphs)
+        AatTables? aat = face.Aat;
+        bool reorders = shaper.Reorders && aat is null;
+        if (reorders && buffer.Count > 2 * ChunkGlyphs)
         {
             // A syllable shaper never looks across syllables, so a long run is shaped in pieces cut at syllable boundaries; this keeps the
             // cost of every lookup pass (and of the insertions and removals a substitution makes) proportional to the piece, not the run.
@@ -203,7 +207,7 @@ internal static class TextShaper
 
         OtFace layout = face.Layout;
         ShapePlan plan = layout.GetPlan(shaper, script, language, features, rtl, vertical);
-        if (rtl && !plan.HasRtlm)
+        if (rtl && (aat is not null || !plan.HasRtlm))
         {
             // Characters with a mirror image show it in right-to-left text (UAX #9 L4); a font that has the mirror glyph is
             // asked for it directly. A font with its own rtlm lookups does this through them instead.
@@ -223,7 +227,7 @@ internal static class TextShaper
 
         ShapeScratch scratch = ShapeScratch.Current;
         ShapeContext? context = null;
-        if (shaper.Reorders)
+        if (reorders)
         {
             context = scratch.Context;
             if (context is null)
@@ -242,7 +246,14 @@ internal static class TextShaper
             shaper.PrepareRun(buffer);
         }
 
-        Engine? engine = layout.Gsub is { } gsub ? scratch.GetEngine(false, gsub, layout.Gdef, buffer, face.NumGlyphs, textLength, rtl) : null;
+        // A face with a morx table is shaped through it even when it also has GSUB, as macOS does.
+        if (aat is not null)
+        {
+            AatSubstitution.Apply(aat.Morx, aat, buffer, face.NumGlyphs, features, rtl, vertical, scratch.Budget, textLength);
+            SetClasses(face, buffer);
+        }
+
+        Engine? engine = aat is null && layout.Gsub is { } gsub ? scratch.GetEngine(false, gsub, layout.Gdef, buffer, face.NumGlyphs, textLength, rtl) : null;
         if (engine is not null)
         {
             engine.KeepJoiners = shaper.KeepsJoiners;
@@ -262,7 +273,7 @@ internal static class TextShaper
             }
         }
 
-        if (shaper.KeepsJoiners)
+        if (shaper.KeepsJoiners && aat is null)
         {
             for (int i = buffer.Count - 1; i >= 0; i--)
             {
@@ -286,12 +297,14 @@ internal static class TextShaper
             }
         }
 
-        if (layout.Gpos is { } gpos && plan.Gpos.Length > 0)
+        bool positioned = layout.Gpos is not null && plan.Gpos.Length > 0;
+        if (positioned && layout.Gpos is { } gpos)
         {
             scratch.GetEngine(true, gpos, layout.Gdef, buffer, face.NumGlyphs, textLength, rtl).Run(plan.Gpos);
         }
 
-        if (shaper.ZeroesGdefMarks)
+        // On a morx face that GPOS does not position, marks keep the advances the font gives them.
+        if (shaper.ZeroesGdefMarks && (aat is null || positioned))
         {
             // A glyph classed as a mark takes no room of its own, whatever its hmtx advance says: marks are placed by anchors, and a
             // font that wants a spacing glyph classes it as a base (Microsoft's USE document makes the same point). The class comes
@@ -323,7 +336,7 @@ internal static class TextShaper
             }
         }
 
-        if (layout.Gpos is not null && plan.Gpos.Length > 0)
+        if (positioned)
         {
             Engine.ResolveAttachments(buffer, vertical);
         }
@@ -361,6 +374,17 @@ internal static class TextShaper
                 YOffset = pos.YOffset,
                 YAdvance = vertical ? -pos.YAdvance : 0,
             });
+        }
+    }
+
+    // The GDEF class of every glyph, or one from its character when the font has none.
+    private static void SetClasses(FontData face, GlyphBuffer buffer)
+    {
+        Gdef? gdef = face.Layout.Gdef is { HasGlyphClasses: true } g ? g : null;
+        for (int i = 0; i < buffer.Count; i++)
+        {
+            ref GlyphInfo info = ref buffer[i];
+            info.Class = gdef is not null ? (byte)gdef.GlyphClass(info.Glyph) : (Scripts.IsMark(info.CodePoint) ? (byte)Gdef.ClassMark : (byte)Gdef.ClassBase);
         }
     }
 

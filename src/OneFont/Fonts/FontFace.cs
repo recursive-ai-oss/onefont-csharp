@@ -185,6 +185,7 @@ internal sealed class FontData
 
         // GSUB, GPOS and GDEF with an unusable header are ignored: the font then shapes with plain advances.
         Layout = new OtFace(_tables, NumGlyphs, Coordinates);
+        Aat = AatTables.Create(_tables);
         if (_tables.TryGetValue(Be.Tag("kern"), out ReadOnlyMemory<byte> kern))
         {
             _kern = KernTable.Create(kern);
@@ -291,6 +292,9 @@ internal sealed class FontData
 
     /// <summary>GSUB, GPOS and GDEF, with the shape plans built from them.</summary>
     public OtFace Layout { get; }
+
+    /// <summary>The AAT tables, when the face has a readable <c>morx</c> table and so is shaped through it.</summary>
+    public AatTables? Aat { get; }
 
     /// <summary>Whether the font has a legacy <c>kern</c> table. It is used only where GPOS has no kern feature.</summary>
     public bool HasLegacyKerning => _kern is not null;

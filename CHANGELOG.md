@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Apple's `morx` table.** Fonts with `morx` are shaped through it: rearrangement, contextual, ligature, noncontextual and insertion subtables, with `ShapingOptions.Features` mapped to Apple's feature types. Thai in Thonburi combines its vowels and tone marks instead of drawing them apart, ligatures such as "fi" form in Apple's Latin fonts, and Apple's Arabic and Indic fonts get their forms. `kerx` positioning is not read yet.
+
+### Changed
+
+- A face with a `morx` table is shaped through it even when it also has `GSUB`, as macOS does, and its text is not reordered first. Fonts without `morx` shape as before.
+
 ## [1.10.1] - 2026-12-24
 
 ### Fixed

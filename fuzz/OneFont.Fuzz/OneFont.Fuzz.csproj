@@ -12,6 +12,15 @@
     <PackageReference Include="SharpFuzz" />
   </ItemGroup>
 
+  <!-- The tests' AAT fonts seed the shape target. -->
+  <ItemGroup>
+    <Compile Include="../../tests/OneFont.Tests/AatFont.cs;../../tests/OneFont.Tests/AatCases.cs;../../tests/OneFont.Tests/LayoutFont.cs" />
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.IO" />
+    <Using Include="System.Linq" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../src/OneFont/OneFont.csproj" />
   </ItemGroup>
