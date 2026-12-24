@@ -253,8 +253,8 @@ internal sealed partial class Engine
             int cd2 = OtCommon.Offset16(d, sub, sub + 10);
             int n1 = Be.U16(d, sub + 12);
             int n2 = Be.U16(d, sub + 14);
-            int c1 = OtCommon.ClassOf(d, cd1, _buf[i].Glyph);
-            int c2 = OtCommon.ClassOf(d, cd2, second);
+            int c1 = _table.ClassOf(cd1, _buf[i].Glyph);
+            int c2 = _table.ClassOf(cd2, second);
             if (c1 >= n1 || c2 >= n2)
             {
                 return false;

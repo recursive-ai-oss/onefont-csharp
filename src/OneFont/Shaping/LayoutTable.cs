@@ -96,6 +96,34 @@ internal sealed class LayoutTable
     // What working out the lookups' first-glyph sets may still cost, in glyphs listed and words kept; a lookup past it has no set.
     private long _coverageBudget = 1L << 24;
 
+    // Classes already worked out: pair kerning and class contexts search the same class definitions for the same glyphs over and over.
+    // A slot holds the key it answers for, so a racing writer only ever leaves a whole, right answer.
+    private const int ClassSlots = 1 << 12;
+    private long[]? _classes;
+
+    /// <summary>The class of <paramref name="glyph"/> in the class definition at <paramref name="cd"/>, as <see cref="OtCommon.ClassOf"/> reads it.</summary>
+    public int ClassOf(int cd, int glyph)
+    {
+        // Offset 0 is no class definition; it also keeps the empty slot, 0, from matching any key. The key has 16 bits for the glyph.
+        if (cd <= 0 || (uint)glyph > 0xFFFF)
+        {
+            return OtCommon.ClassOf(Data.Span, cd, glyph);
+        }
+
+        long[] cache = _classes ??= new long[ClassSlots];
+        long key = ((long)cd << 32) | ((long)glyph << 16);
+        int slot = (glyph ^ (cd << 5) ^ (cd >> 7)) & (ClassSlots - 1);
+        long held = Volatile.Read(ref cache[slot]);
+        if ((held & ~0xFFFFL) == key)
+        {
+            return (int)(held & 0xFFFF);
+        }
+
+        int found = OtCommon.ClassOf(Data.Span, cd, glyph);
+        Volatile.Write(ref cache[slot], key | (uint)found);
+        return found;
+    }
+
     private LayoutTable(ReadOnlyMemory<byte> data, bool isGpos, int scriptList, int featureList, int lookupList, int lookupCount, Dictionary<int, int>? substitutions)
     {
         _substitutions = substitutions;
