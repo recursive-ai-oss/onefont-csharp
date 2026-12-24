@@ -8,14 +8,14 @@ namespace OneFont.Tests;
 /// <summary>Small fonts that ask for the same work, or the same bytes, very many times.</summary>
 public class HostileCostTests
 {
-    private const long GlyphWorkLimit = 1L << 28;
+    private const long GlyphWorkLimit = 1L << 26;
 
     [Fact]
     public void GlyphsSharingVariationDataStopAtTheFaceBudget()
     {
         FontFace face = FontFace.Load(SharedVariations(points: 60000, tuples: 60, shared: 80)).WithVariations(new FontVariation("wght", 900));
 
-        // Each of the 60 tuples moves the advance by 1; 3.6 million points a glyph, so about 74 glyphs fit the budget.
+        // Each of the 60 tuples moves the advance by 1; 3.6 million points a glyph, so about 19 glyphs fit the budget.
         Assert.Equal(560, face.GetAdvance(1));
         for (int g = 3; g < face.GlyphCount; g += 2)
         {

@@ -7,7 +7,7 @@ namespace OneFont.Fonts;
 /// </summary>
 internal sealed class GlyphBudget
 {
-    public const long Default = 1L << 28;
+    public const long Default = 1L << 26;
 
     private long _used;
 

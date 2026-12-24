@@ -23,12 +23,12 @@ What a font can ask for by pointing at the same bytes many times is also bounded
 
 | Bound | Value | Above it |
 |---|---|---|
-| Glyph program work for shaping, per face or instance (charstring operators, outline and `gvar` points, variation regions of advances and vertical metrics) | 2^28 | glyphs not yet worked out keep the default advance and have no box (side bearings are counted apart, up to the same value) |
+| Glyph program work for shaping, per face or instance (charstring operators, outline and `gvar` points, variation regions of advances and vertical metrics) | 2^26 (67 million) | glyphs not yet worked out keep the default advance and have no box (side bearings are counted apart, up to the same value) |
 | `gvar` work for one outline, composite components included (points per tuple applied, axes per tuple read) | 4 million | the glyph is invalid (`FontFormatException`) |
 | Path segments of cached outlines, per face or instance | 2^21 | the cache is emptied and filled again |
-| Sums over variation rows of more than 64 regions, per variation store | 2^28 regions | further such rows give no delta |
+| Sums over variation rows of more than 64 regions, per variation store | 2^26 regions | further such rows give no delta |
 | Bytes of different name strings decoded | 8 times the `name` table plus 64 KiB | further names are absent |
-| Bytes of CFF font and private dictionaries parsed | 8 times the table plus 64 KiB | the font is invalid |
+| Bytes of CFF font and private dictionaries parsed | 2 times the table plus 64 KiB | the font is invalid |
 | Bytes of glyphs, charstrings, dictionaries and subroutines `FontSubsetter` copies | 8 times their table plus 64 KiB | `FontFormatException` |
 | Total size of the tables `WebFont` packs | twice the file plus 64 KiB | `FontFormatException` |
 

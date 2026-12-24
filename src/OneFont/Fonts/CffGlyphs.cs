@@ -86,7 +86,7 @@ internal sealed class CffGlyphs
             _fontDicts = new FontDict[fds.Count];
             // Font and private dictionaries may point at the same bytes, so what is parsed is added up; one shared private
             // dictionary is read once.
-            long left = (8L * d.Length) + 65536;
+            long left = (2L * d.Length) + 65536;
             var seen = new Dictionary<(double Size, double Offset), FontDict>();
             for (int i = 0; i < fds.Count; i++)
             {
