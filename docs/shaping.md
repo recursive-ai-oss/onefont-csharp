@@ -19,6 +19,21 @@ Not done: canonical reordering and composition of combining marks (a mark sequen
 
 The paragraph-level work around the shaper (splitting a paragraph into runs of one direction, dropping format characters, ending a run at a zero width non-joiner, zero width space or soft hyphen, carrying the script from run to run) belongs to the caller. `tests/OneFont.Tests/MiniLayout.cs` is a short, complete example.
 
+What a font can ask for by pointing at the same bytes many times is also bounded:
+
+| Bound | Value | Above it |
+|---|---|---|
+| Glyph program work for shaping, per face or instance (charstring operators, outline and `gvar` points, variation regions of advances and vertical metrics) | 2^26 (67 million) | glyphs not yet worked out keep the default advance and have no box (side bearings are counted apart, up to the same value) |
+| `gvar` work for one outline, composite components included (points per tuple applied, axes per tuple read) | 4 million | the glyph is invalid (`FontFormatException`) |
+| Path segments of cached outlines, per face or instance | 2^21 | the cache is emptied and filled again |
+| Sums over variation rows of more than 64 regions, per variation store | 2^26 regions | further such rows give no delta |
+| Bytes of different name strings decoded | 8 times the `name` table plus 64 KiB | further names are absent |
+| Bytes of CFF font and private dictionaries parsed | 2 times the table plus 64 KiB | the font is invalid |
+| Bytes of glyphs, charstrings, dictionaries and subroutines `FontSubsetter` copies | 8 times their table plus 64 KiB | `FontFormatException` |
+| Total size of the tables `WebFont` packs | twice the file plus 64 KiB | `FontFormatException` |
+
+A glyph is worked out once, a damaged one too. A CFF `roll` counts one operator for each value it moves, and a CFF2 blend that asks for region scalars one for each region.
+
 ## Shaping many runs without allocating
 
 `TextShaping.ShapeRun` and `FontFallbackChain.ShapeRun` return a list of `ShapedCluster` objects: one object per cluster, with its glyphs. That is convenient and costs about 75 bytes per character (1.0.0 spent about 270). A caller that shapes thousands of runs (a paragraph engine, a table of cells) can pass a `ShapedRun` instead:

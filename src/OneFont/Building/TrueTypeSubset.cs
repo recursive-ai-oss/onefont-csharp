@@ -50,10 +50,18 @@ internal static class TrueTypeSubset
     public static void Close(SortedSet<int> keep, ReadOnlySpan<byte> loca, ReadOnlySpan<byte> glyf, bool shortLoca, int numGlyphs)
     {
         var queue = new Queue<int>(keep);
+        // Glyphs may share their bytes, and each kept one is read here and copied into the result, so the lengths are added up.
+        long left = (8L * glyf.Length) + 65536;
         while (queue.Count > 0)
         {
             int g = queue.Dequeue();
             (int s, int e) = GlyphRange(loca, glyf, shortLoca, g, numGlyphs);
+            left -= e - s;
+            if (left < 0)
+            {
+                throw new FontFormatException("The kept glyphs repeat too much of the glyf table.");
+            }
+
             ReadOnlySpan<byte> d = glyf[s..e];
             if (d.Length < 10 || Be.I16(d, 0) >= 0)
             {

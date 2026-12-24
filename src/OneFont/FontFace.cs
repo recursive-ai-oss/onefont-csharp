@@ -293,6 +293,7 @@ public sealed class FontFace
     public bool HasGlyph(int codePoint) => _data.GetGlyphIndex(codePoint) != 0;
 
     /// <summary>Gets a glyph's horizontal advance in font units (<c>hmtx</c>); a glyph id out of range gives the last glyph's advance.</summary>
+    /// <remarks>At a variable font's instance the delta is added. A font that asks for more variation work than the face allows (docs/shaping.md) gives the default advance for the glyphs not yet worked out.</remarks>
     /// <param name="glyphId">The glyph id.</param>
     /// <returns>The advance.</returns>
     public int GetAdvance(int glyphId) => _data.GetAdvance(glyphId);

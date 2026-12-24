@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Small hostile fonts that could take seconds to minutes, or gigabytes of memory: many glyphs sharing one large glyph program or variation data; a damaged glyph run again at every occurrence; many axis and instance names pointing at one long string; CFF font dictionaries sharing data; variation rows over tens of thousands of regions; cached outlines growing without limit. Loading, shaping and outline reading now add this work up and limit it (see docs/shaping.md). Real fonts give the same output.
+- `FontSubsetter` and `WebFont` refuse fonts whose glyphs or tables share so many bytes that the output would be many times the input (`FontFormatException`).
+
 ## [1.10.0] - 2026-12-13
 
 - Faster shaping of short runs, with the same glyphs, clusters, advances and offsets: a lookup now remembers the glyphs any of its subtables can start at, so glyphs it cannot touch are passed over without trying each subtable (the work budget is charged as before); the last shape plan is reused without hashing; Latin-1 character-map results and GDEF glyph classes are remembered per face; runs under 256 characters prepare their code points on the stack; text below U+0300 finds its grapheme clusters without property lookups. In a benchmark of 20000 different labels ("Item number N") this takes about 5.7 µs per string to about 1.1 µs in a full-size Latin font, and a mixed Latin, Arabic and Devanagari paragraph set runs about nine times faster. `bench/OneFont.Benchmarks` gains `digest` and `distinct` modes, and a test compares the shaped output of every test font over a text corpus with a digest recorded before the change.

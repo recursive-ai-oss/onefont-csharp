@@ -166,6 +166,7 @@ public static class WebFont
 
         var tables = new List<(uint Tag, byte[] Data)>(n);
         uint prev = 0;
+        long total = 0;
         for (int i = 0; i < n; i++)
         {
             int e = 12 + (16 * i);
@@ -180,6 +181,13 @@ public static class WebFont
             if (off > sfnt.Length || len > sfnt.Length - off)
             {
                 throw new FontFormatException("A table lies outside the font data.");
+            }
+
+            // Tables may share bytes, and each is copied and compressed on its own.
+            total += len;
+            if (total > (2L * sfnt.Length) + 65536)
+            {
+                throw new FontFormatException("The font's tables overlap too much.");
             }
 
             prev = tag;

@@ -154,7 +154,7 @@ internal static class MiniFont
         return ms.ToArray();
     }
 
-    private static byte[] Index(byte[][] items)
+    internal static byte[] Index(byte[][] items)
     {
         if (items.Length == 0)
         {

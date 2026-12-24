@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace OneFont.Fonts;
 
 /// <summary>
@@ -23,7 +25,7 @@ internal sealed class VariationSpace
     public InstanceRecord[] Instances { get; }
 
     /// <summary>Reads <c>fvar</c> and <c>avar</c>; null when the font has no usable <c>fvar</c> (a damaged one is ignored, as if the font were not variable).</summary>
-    public static VariationSpace? Create(IReadOnlyDictionary<uint, ReadOnlyMemory<byte>> tables, ReadOnlyMemory<byte> name)
+    public static VariationSpace? Create(IReadOnlyDictionary<uint, ReadOnlyMemory<byte>> tables, NameReader names)
     {
         if (!tables.TryGetValue(Be.Tag("fvar"), out ReadOnlyMemory<byte> fvar))
         {
@@ -65,7 +67,7 @@ internal sealed class VariationSpace
 
                 // OpenType requires min <= default <= max; a font that breaks it gets the order restored rather than being rejected.
                 def = Math.Clamp(def, Math.Min(min, max), Math.Max(min, max));
-                axes[i] = new AxisRecord(Be.U32(d, p), Math.Min(min, max), def, Math.Max(min, max), (flags & 1) != 0, NameTable.Get(name, nameId));
+                axes[i] = new AxisRecord(Be.U32(d, p), Math.Min(min, max), def, Math.Max(min, max), (flags & 1) != 0, names.Get(nameId));
             }
 
             int instStart = axesOffset + (axisCount * axisSize);
@@ -89,11 +91,11 @@ internal sealed class VariationSpace
                         int psId = Be.U16(d, p + minInstSize);
                         if (psId != 0xFFFF)
                         {
-                            psName = NameTable.Get(name, psId);
+                            psName = names.Get(psId);
                         }
                     }
 
-                    instances.Add(new InstanceRecord(NameTable.Get(name, nameId), psName, coords));
+                    instances.Add(new InstanceRecord(names.Get(nameId), psName, coords));
                 }
             }
 
@@ -270,6 +272,12 @@ internal sealed class ItemVariationStore
     private readonly int _regionCount;
     private readonly int _dataCount;
 
+    // Rows over more regions than this are remembered, and summing them is limited: text can ask for one at every glyph.
+    private const int PlainRegions = 64;
+    private const int MaxCachedRows = 1 << 16;
+
+    private Cache? _cache;
+
     private ItemVariationStore(ReadOnlyMemory<byte> data, int baseOffset, int regionList, int axisCount, int regionCount, int dataCount)
     {
         _data = data;
@@ -281,6 +289,9 @@ internal sealed class ItemVariationStore
     }
 
     public int AxisCount => _axisCount;
+
+    /// <summary>The regions summed so far for rows over many regions.</summary>
+    public long RowWork => _cache?.RowWork.Used ?? 0;
 
     /// <summary>Rounds a variation delta to whole font units, halves up (the rule that matches how the instance's advances are computed elsewhere).</summary>
     public static int RoundHalfUp(float value) => (int)MathF.Floor(value + 0.5f);
@@ -319,8 +330,38 @@ internal sealed class ItemVariationStore
         }
     }
 
+    // What has been worked out at one set of coordinates (a store belongs to one instance, so there is only one set in practice).
+    private sealed class Cache
+    {
+        public Cache(ReadOnlySpan<float> coords, int regions)
+        {
+            Coords = coords.ToArray();
+            Scalars = new float[regions];
+            Array.Fill(Scalars, float.NaN);
+        }
+
+        public float[] Coords { get; }
+
+        public float[] Scalars { get; }
+
+        public ConcurrentDictionary<long, float> Rows { get; } = new();
+
+        public GlyphBudget RowWork { get; } = new();
+    }
+
+    private Cache CacheFor(ReadOnlySpan<float> coords)
+    {
+        Cache? c = _cache;
+        if (c is null || !coords.SequenceEqual(c.Coords))
+        {
+            _cache = c = new Cache(coords, _regionCount);
+        }
+
+        return c;
+    }
+
     /// <summary>The summed delta for item (<paramref name="outer"/>, <paramref name="inner"/>) at the given normalized coordinates; 0 when the index or the data is invalid.</summary>
-    public float Delta(int outer, int inner, ReadOnlySpan<float> coords)
+    public float Delta(int outer, int inner, ReadOnlySpan<float> coords, GlyphBudget? budget = null)
     {
         try
         {
@@ -353,6 +394,24 @@ internal sealed class ItemVariationStore
             if (row + rowSize > d.Length || p + 6L + (2L * regionIndexCount) > d.Length)
             {
                 return 0;
+            }
+
+            budget?.Charge(regionIndexCount + 1);
+            Cache cache = CacheFor(coords);
+            long key = ((long)p << 16) | (uint)inner;
+            if (regionIndexCount > PlainRegions)
+            {
+                if (cache.Rows.TryGetValue(key, out float known))
+                {
+                    return known;
+                }
+
+                if (!cache.RowWork.HasRoom)
+                {
+                    return 0;
+                }
+
+                cache.RowWork.Charge(regionIndexCount);
             }
 
             float sum = 0;
@@ -389,8 +448,14 @@ internal sealed class ItemVariationStore
                     continue;
                 }
 
-                float s = RegionScalar(d, Be.U16(d, p + 6 + (2 * r)), coords);
+                float s = Scalar(cache, d, Be.U16(d, p + 6 + (2 * r)), coords);
                 sum += s * delta;
+            }
+
+            // Cache.Count locks the whole dictionary, so it is read only for the rows heavy enough to be kept.
+            if (regionIndexCount > PlainRegions && cache.Rows.Count < MaxCachedRows)
+            {
+                cache.Rows[key] = sum;
             }
 
             return sum;
@@ -428,9 +493,10 @@ internal sealed class ItemVariationStore
                 return -1;
             }
 
+            Cache cache = CacheFor(coords);
             for (int r = 0; r < count; r++)
             {
-                into[r] = RegionScalar(d, Be.U16(d, p + 6 + (2 * r)), coords);
+                into[r] = Scalar(cache, d, Be.U16(d, p + 6 + (2 * r)), coords);
             }
 
             return count;
@@ -441,13 +507,24 @@ internal sealed class ItemVariationStore
         }
     }
 
-    private float RegionScalar(ReadOnlySpan<byte> d, int region, ReadOnlySpan<float> coords)
+    private float Scalar(Cache cache, ReadOnlySpan<byte> d, int region, ReadOnlySpan<float> coords)
     {
         if (region >= _regionCount)
         {
             return 0;
         }
 
+        float s = cache.Scalars[region];
+        if (float.IsNaN(s))
+        {
+            cache.Scalars[region] = s = RegionScalar(d, region, coords);
+        }
+
+        return s;
+    }
+
+    private float RegionScalar(ReadOnlySpan<byte> d, int region, ReadOnlySpan<float> coords)
+    {
         float scalar = 1;
         int p = _regionList + 4 + (region * _axisCount * 6);
         int n = Math.Min(_axisCount, coords.Length);
@@ -595,15 +672,15 @@ internal sealed class HvarTable
 
     private static DeltaSetIndexMap? MapAt(ReadOnlyMemory<byte> data, uint offset) => offset == 0 ? null : DeltaSetIndexMap.Create(data, offset);
 
-    public float AdvanceDelta(int glyph, ReadOnlySpan<float> coords)
+    public float AdvanceDelta(int glyph, ReadOnlySpan<float> coords, GlyphBudget budget)
     {
         int outer = 0, inner = glyph;
         AdvanceMap?.Get(glyph, out outer, out inner);
-        return Store.Delta(outer, inner, coords);
+        return Store.Delta(outer, inner, coords, budget);
     }
 
     /// <summary>The left side bearing delta, or null when the font has no LSB mapping (the caller then falls back to phantom points).</summary>
-    public float? LsbDelta(int glyph, ReadOnlySpan<float> coords)
+    public float? LsbDelta(int glyph, ReadOnlySpan<float> coords, GlyphBudget budget)
     {
         if (LsbMap is null)
         {
@@ -611,7 +688,7 @@ internal sealed class HvarTable
         }
 
         LsbMap.Get(glyph, out int outer, out int inner);
-        return Store.Delta(outer, inner, coords);
+        return Store.Delta(outer, inner, coords, budget);
     }
 }
 

@@ -194,7 +194,7 @@ internal sealed class CmapTable
     }
 }
 
-/// <summary>Reads strings from the <c>name</c> table.</summary>
+/// <summary>The name ids of the <c>name</c> table that the face reads.</summary>
 internal static class NameTable
 {
     public const int Copyright = 0;
@@ -204,14 +204,28 @@ internal static class NameTable
     public const int PostScriptName = 6;
     public const int TypographicFamily = 16;
     public const int TypographicSubfamily = 17;
+}
 
-    /// <summary>Finds a name, preferring Windows English, then any Windows or Unicode record, then Macintosh Roman.</summary>
-    public static string? Get(ReadOnlyMemory<byte> table, int nameId)
+/// <summary>
+/// The names of one face. The records are indexed once; a string is decoded when first asked for, and records that point at the same
+/// bytes share it. All the decoding together is limited by the table's size, so thousands of axes and instances cannot each cost a
+/// long string of their own.
+/// </summary>
+internal sealed class NameReader
+{
+    private readonly ReadOnlyMemory<byte> _table;
+    private readonly Dictionary<int, (int Score, int Offset, int Length, bool Latin)> _best = [];
+    private readonly Dictionary<(int Offset, int Length, bool Latin), string> _decoded = [];
+    private long _left;
+
+    public NameReader(ReadOnlyMemory<byte> table)
     {
+        _table = table;
         ReadOnlySpan<byte> d = table.Span;
+        _left = (8L * d.Length) + 65536;
         if (d.Length < 6)
         {
-            return null;
+            return;
         }
 
         int count = Be.U16(d, 2);
@@ -221,18 +235,13 @@ internal static class NameTable
             count = (d.Length - 6) / 12;
         }
 
-        int bestScore = -1;
-        string? best = null;
+        // Windows English wins, then any Windows or Unicode record, then Macintosh Roman; the first of the best wins.
         for (int i = 0; i < count; i++)
         {
             int r = 6 + (12 * i);
-            if (Be.U16(d, r + 6) != nameId)
-            {
-                continue;
-            }
-
             int platform = Be.U16(d, r);
             int lang = Be.U16(d, r + 4);
+            int nameId = Be.U16(d, r + 6);
             int score = platform switch
             {
                 3 => lang == 0x409 ? 4 : 3,
@@ -240,24 +249,45 @@ internal static class NameTable
                 1 => 1,
                 _ => -1,
             };
-            if (score <= bestScore)
-            {
-                continue;
-            }
-
             int len = Be.U16(d, r + 8);
             int off = strings + Be.U16(d, r + 10);
-            if (off < 0 || (long)off + len > d.Length)
+            if (score < 0 || (long)off + len > d.Length || (_best.TryGetValue(nameId, out var had) && score <= had.Score))
             {
                 continue;
             }
 
-            ReadOnlySpan<byte> s = d.Slice(off, len);
-            best = platform == 1 ? System.Text.Encoding.Latin1.GetString(s) : System.Text.Encoding.BigEndianUnicode.GetString(s[..(len & ~1)]);
-            bestScore = score;
+            _best[nameId] = (score, off, len, platform == 1);
+        }
+    }
+
+    /// <summary>The string for a name id, or null when the table has none or the decoding limit is used up.</summary>
+    public string? Get(int nameId)
+    {
+        if (!_best.TryGetValue(nameId, out var r))
+        {
+            return null;
         }
 
-        return best;
+        // The instances of a face share the reader, and may be made on any thread.
+        lock (_decoded)
+        {
+            var key = (r.Offset, r.Length, r.Latin);
+            if (_decoded.TryGetValue(key, out string? text))
+            {
+                return text;
+            }
+
+            if (r.Length > _left)
+            {
+                return null;
+            }
+
+            _left -= r.Length;
+            ReadOnlySpan<byte> s = _table.Span.Slice(r.Offset, r.Length);
+            text = r.Latin ? System.Text.Encoding.Latin1.GetString(s) : System.Text.Encoding.BigEndianUnicode.GetString(s[..(r.Length & ~1)]);
+            _decoded[key] = text;
+            return text;
+        }
     }
 }
 

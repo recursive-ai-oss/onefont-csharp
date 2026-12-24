@@ -14,6 +14,7 @@ internal sealed class VerticalMetrics
     private readonly int _vorgCount; // -1 when there is no usable VORG
     private readonly int _defaultOrigin;
     private readonly float[] _coords;
+    private readonly GlyphBudget _work;
     private readonly ItemVariationStore? _store;
     private readonly DeltaSetIndexMap? _advanceMap;
     private readonly DeltaSetIndexMap? _tsbMap;
@@ -26,8 +27,9 @@ internal sealed class VerticalMetrics
     private readonly int[]? _originCache;
 
     private VerticalMetrics(ReadOnlyMemory<byte> vmtx, int numLongMetrics, int numGlyphs, ReadOnlyMemory<byte> vorg, int vorgCount, int defaultOrigin,
-        float[] coords, ItemVariationStore? store, DeltaSetIndexMap? advanceMap, DeltaSetIndexMap? tsbMap, DeltaSetIndexMap? originMap)
+        float[] coords, ItemVariationStore? store, DeltaSetIndexMap? advanceMap, DeltaSetIndexMap? tsbMap, DeltaSetIndexMap? originMap, GlyphBudget work)
     {
+        _work = work;
         _vmtx = vmtx;
         _numLongMetrics = numLongMetrics;
         _vorg = vorg;
@@ -58,7 +60,8 @@ internal sealed class VerticalMetrics
     /// <param name="tables">The font's tables by tag.</param>
     /// <param name="numGlyphs">The glyph count from <c>maxp</c>.</param>
     /// <param name="coordinates">The normalized variation coordinates of the instance (empty for the default instance).</param>
-    public static VerticalMetrics? TryCreate(Dictionary<uint, ReadOnlyMemory<byte>> tables, int numGlyphs, float[] coordinates)
+    /// <param name="work">The budget the <c>VVAR</c> deltas are charged to.</param>
+    public static VerticalMetrics? TryCreate(Dictionary<uint, ReadOnlyMemory<byte>> tables, int numGlyphs, float[] coordinates, GlyphBudget work)
     {
         if (!tables.TryGetValue(Be.Tag("vhea"), out ReadOnlyMemory<byte> vhea) || !tables.TryGetValue(Be.Tag("vmtx"), out ReadOnlyMemory<byte> vmtx))
         {
@@ -107,7 +110,7 @@ internal sealed class VerticalMetrics
             }
         }
 
-        return new VerticalMetrics(vmtx, n, numGlyphs, vorg, count, def, coordinates, store, advanceMap, tsbMap, originMap);
+        return new VerticalMetrics(vmtx, n, numGlyphs, vorg, count, def, coordinates, store, advanceMap, tsbMap, originMap, work);
     }
 
     private static DeltaSetIndexMap? MapAt(ReadOnlyMemory<byte> data, uint offset) => offset == 0 ? null : DeltaSetIndexMap.Create(data, offset);
@@ -125,6 +128,11 @@ internal sealed class VerticalMetrics
         int cached = _advanceCache[glyph];
         if (cached == int.MinValue)
         {
+            if (!_work.HasRoom)
+            {
+                return baseAdvance;
+            }
+
             cached = baseAdvance + DeltaOf(_advanceMap, glyph, _implicitAdvanceMap);
             _advanceCache[glyph] = cached;
         }
@@ -144,6 +152,11 @@ internal sealed class VerticalMetrics
         int cached = _tsbCache[glyph];
         if (cached == int.MinValue)
         {
+            if (!_work.HasRoom)
+            {
+                return tsb;
+            }
+
             cached = tsb + DeltaOf(_tsbMap, glyph, false);
             _tsbCache[glyph] = cached;
         }
@@ -167,13 +180,16 @@ internal sealed class VerticalMetrics
         if (_originCache is not null && (uint)glyph < (uint)_originCache.Length)
         {
             int cached = _originCache[glyph];
-            if (cached == int.MinValue)
+            if (cached == int.MinValue && _work.HasRoom)
             {
                 cached = origin + DeltaOf(_originMap, glyph, false);
                 _originCache[glyph] = cached;
             }
 
-            origin = cached;
+            if (cached != int.MinValue)
+            {
+                origin = cached;
+            }
         }
 
         y = origin;
@@ -231,6 +247,6 @@ internal sealed class VerticalMetrics
 
         int outer = 0, inner = glyph;
         map?.Get(glyph, out outer, out inner);
-        return ItemVariationStore.RoundHalfUp(_store.Delta(outer, inner, _coords));
+        return ItemVariationStore.RoundHalfUp(_store.Delta(outer, inner, _coords, _work));
     }
 }
