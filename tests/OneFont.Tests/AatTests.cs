@@ -182,6 +182,19 @@ public class AatTests
     }
 
     [Fact]
+    public void LongTextThroughManySubtablesIsShapedWhole()
+    {
+        // As many subtables as the largest of Apple's fonts has and more, over more text than the smallest budget covers.
+        byte[] idle = AatFont.Subtable(4, AatFont.Noncontextual(6, (3, 4)));
+        byte[] last = AatFont.Subtable(4, AatFont.Noncontextual(6, (1, 2)));
+        byte[] font = AatFont.Build(("morx", AatFont.Simple([.. Enumerable.Repeat(idle, 200), last])));
+
+        var run = new ShapedRun();
+        TextShaping.ShapeRun(new string('A', 600_000), FontFace.Load(font), run);
+        Assert.Equal(2, run.Glyphs[^1].GlyphId);
+    }
+
+    [Fact]
     public void TurningARunRoundIsPaidFor()
     {
         // State tables that stop at once, in alternating directions, before a substitution of 'A'.
