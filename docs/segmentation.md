@@ -51,7 +51,7 @@ spelling does not match (uncovered pieces then stay together). A word is only ta
 
 The lists are the word lists of the ICU project's break iterator dictionaries (`thaidict.txt`, `laodict.txt`, `khmerdict.txt`,
 `burmesedict.txt`, ICU release 78.1), used under the Unicode License v3 (THIRD-PARTY-NOTICES.md names the commit and the SHA-256 of each file,
-and quotes the Lao and Burmese lists' own BSD licences). `tools/gen_dictionary_tables.py` fetches them at that commit, checks the hashes, drops
+and quotes the Lao and Burmese lists' own BSD licenses). `tools/gen_dictionary_tables.py` fetches them at that commit, checks the hashes, drops
 the words with a character outside the script's 256-code-point block (25 Khmer and 7 Burmese entries) and writes `src/OneFont/Unicode/Dictionaries/*.bin`:
 a raw DEFLATE stream of the word count and the words, sorted by code point and front coded (shared prefix length, tail length, tail), one
 byte per character (code point minus the block's base). The lists hold 26,383 Thai, 30,550 Lao, 81,003 Khmer and 41,113 Burmese words and add
@@ -115,7 +115,7 @@ for `word-break: auto-phrase` (and `word-space-transform: auto-phrase`): a phras
 
 ### Line breaking with phrases
 
-`LineBreakOptions.Phrases = true` with a Japanese `LineBreakOptions.Language` runs the UAX #14 rules (and the dictionary, when asked), then clears every *allowed* opportunity at a position the model decides (same test as above: neither neighbour white space, not both katakana, at least one Japanese) when the model does not keep
+`LineBreakOptions.Phrases = true` with a Japanese `LineBreakOptions.Language` runs the UAX #14 rules (and the dictionary, when asked), then clears every *allowed* opportunity at a position the model decides (same test as above: neither neighbor white space, not both katakana, at least one Japanese) when the model does not keep
 it as a phrase boundary. An opportunity between two katakana is cleared too (UAX #14 allows it; a katakana run is one UAX #29 word). Mandatory breaks and opportunities at other positions the model does not decide stay. With another language, or `Phrases` off, the result is
 exactly the options-less one. The `Fill` form allocates nothing.
 
@@ -171,7 +171,7 @@ trains the weights. A bunsetsu starts at a token whose `BunsetuBILabel` is `B`; 
 after it. Training positions are the ones the model decides (above), taken from the train file joined into runs of one to three consecutive sentences
 (so sentence ends are followed by more text, as in a paragraph). The fit is an L1-regularised logistic regression (liblinear, C = 2, chosen on the dev
 file from C between 0.05 and 5: C = 0.5 loses 0.002 F1, C = 5 gains 0.0002), scaled so the largest weight is 127, with the bias weight shifted in steps of 2 to
-the F1-best threshold on dev. scikit-learn, numpy and scipy (current releases) ran the fit on Python 3.13; the library does not depend on them. Corpus credit and licence
+the F1-best threshold on dev. scikit-learn, numpy and scipy (current releases) ran the fit on Python 3.13; the library does not depend on them. Corpus credit and license
 are in THIRD-PARTY-NOTICES.md. `tests/testdata/phrases/parity.tsv` holds the reference implementation's decisions for the sample sentences next to it,
 and the library's tests compare its own output with them.
 
@@ -199,5 +199,5 @@ the corpus than BudouX is. The remaining disagreement is where the two draw the 
   punctuation will segment less well; there is no dictionary and no tailoring.
 - Katakana runs are one word in UAX #29 and stay one phrase, so a long katakana compound is never split, and a katakana word followed by hiragana
   or Han splits only as the model decides.
-- A boundary is never put inside a UAX #29 word. Digits and Latin letters stay whole with their neighbours the way UAX #29 keeps them.
+- A boundary is never put inside a UAX #29 word. Digits and Latin letters stay whole with their neighbors the way UAX #29 keeps them.
 - Chinese and Korean are not segmented here; the result for them is the UAX #29 word boundaries.
