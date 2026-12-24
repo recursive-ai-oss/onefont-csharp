@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneFont.Fonts;
 
 namespace OneFont.Shaping;
@@ -233,7 +234,14 @@ internal sealed partial class Engine
 
         for (int i = 0; i < _buf.Count && !Exhausted;)
         {
-            if (Skip(i) || Masked(i) || PassOver(lk, filtered, i))
+            // Most glyphs cannot start most lookups, so a stretch of them is stepped over in one loop.
+            if (filtered && !lk.MayStartAt(_buf[i].Glyph))
+            {
+                i = PassOverStretch(lk, i);
+                continue;
+            }
+
+            if (Skip(i) || Masked(i))
             {
                 i++;
                 continue;
@@ -262,6 +270,38 @@ internal sealed partial class Engine
         }
 
         return true;
+    }
+
+    // PassOver for the glyphs from i up to the next one a subtable could start at, charged together. The run ends at the same glyph
+    // as it would when charged one glyph at a time. Returns where the stretch ended, which may also be where the buffer's storage splits.
+    private int PassOverStretch(Lookup lk, int i)
+    {
+        ReadOnlySpan<GlyphInfo> glyphs = _buf.ContiguousFrom(i);
+        bool everyGlyphCounts = _flags == 0 && _mask == 0;
+        // A damaged subtable can leave the sum past the limit without ending the run: the next glyph that counts ends it, as when
+        // charged one at a time.
+        long room = Math.Max(0, _maxOps - _ops) / lk.Count;
+        long passed = 0;
+        int k = 0;
+        while (k < glyphs.Length && passed <= room && !lk.MayStartAt(glyphs[k].Glyph))
+        {
+            // An ignored or masked glyph is stepped over free of charge.
+            if (everyGlyphCounts || (!Skip(i + k) && !Masked(i + k)))
+            {
+                passed++;
+            }
+
+            k++;
+        }
+
+        _ops += passed * lk.Count;
+        _free += passed * (lk.Count - 1);
+        if (_ops > _maxOps)
+        {
+            Exhausted = true;
+        }
+
+        return i + k;
     }
 
     // A planned lookup with a mask only starts at glyphs that carry one of its bits; contexts and nested lookups are not masked.
@@ -413,7 +453,11 @@ internal sealed partial class Engine
         }
     }
 
-    private int NextUnskipped(int i)
+    // A lookup without flags ignores nothing, so the neighbor is the next glyph: kept small so that it is inlined.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int NextUnskipped(int i) => _flags == 0 ? i + 1 : NextPastIgnored(i);
+
+    private int NextPastIgnored(int i)
     {
         int j = i + 1;
         while (j < _buf.Count && Skip(j))
@@ -430,7 +474,10 @@ internal sealed partial class Engine
         return j;
     }
 
-    private int PrevUnskipped(int i)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int PrevUnskipped(int i) => _flags == 0 ? i - 1 : PrevPastIgnored(i);
+
+    private int PrevPastIgnored(int i)
     {
         int j = i - 1;
         while (j >= 0 && Skip(j))
@@ -526,7 +573,7 @@ internal sealed partial class Engine
                     setsField = sub + 6;
                 }
 
-                setIndex = OtCommon.ClassOf(d, inCd, glyph);
+                setIndex = _table.ClassOf(inCd, glyph);
             }
 
             if (setIndex >= Be.U16(d, setsField))

@@ -112,6 +112,10 @@ internal sealed class GlyphBuffer
     /// <summary>The record at a logical index. Cheap while a pass edits near it; code that needs the plain array uses <see cref="Info"/>.</summary>
     public ref GlyphInfo this[int index] => ref _a[index < _gapStart ? index : index + _gapLen];
 
+    /// <summary>The records from <paramref name="index"/> (below <see cref="Count"/>) on that lie together: up to the gap or the end.</summary>
+    public ReadOnlySpan<GlyphInfo> ContiguousFrom(int index) =>
+        index < _gapStart ? _a.AsSpan(index, Math.Min(_gapStart, _count) - index) : _a.AsSpan(index + _gapLen, _count - index);
+
     /// <summary>
     /// The records as one contiguous array (the gap moved to the end), valid until the next insert or delete. Entries at
     /// <see cref="Count"/> and beyond are stale and nothing reads them.

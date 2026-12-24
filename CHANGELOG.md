@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A face with a `morx` table is shaped through it even when it also has `GSUB`, as macOS does, and its text is not reordered first. Fonts without `morx` shape as before.
+- Shaping is faster: lookups step over the glyphs they cannot start at in one pass, pair and context classes are remembered, and lookups without flags find a neighboring glyph directly. Output and limits are unchanged.
 
 ## [1.10.1] - 2026-12-24
 
