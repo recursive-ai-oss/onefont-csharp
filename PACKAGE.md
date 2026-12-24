@@ -2,7 +2,7 @@
 
 Font loading, OpenType text shaping and subsetting for .NET in pure C#, with no native dependencies.
 
-[![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OneFont)](https://www.nuget.org/packages/RecursiveAI.OneFont) A stable 1.x release on nuget.org (1.9.0). It also returns glyph outlines and implements the Unicode bidirectional, line-break and text-segmentation algorithms.
+[![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OneFont)](https://www.nuget.org/packages/RecursiveAI.OneFont) A stable 1.x release on nuget.org. It also returns glyph outlines and implements the Unicode bidirectional, line-break and text-segmentation algorithms.
 
 ![Devanagari and Arabic shaped by OneFont and drawn from its glyph outlines](https://raw.githubusercontent.com/recursive-ai-oss/onefont-csharp/main/docs/img/shaping.png)
 

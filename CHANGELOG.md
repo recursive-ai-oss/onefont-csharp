@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-24
+
 ### Fixed
 
 **Small hostile fonts could take minutes, or gigabytes of memory.** Fonts of 1 MB or less, some under 1 KB, could do this while loading, shaping, measuring, subsetting or packing. Each step had a limit, but nothing added the steps up. Now the work is summed and limited; `docs/shaping.md` lists the limits. Real fonts and long honest texts give the same output as before.
@@ -20,6 +22,10 @@ Also fixed:
 ### Changed
 
 - Lookup subtables that cannot start at a glyph are passed over without being tried, so some fonts, such as Noto Serif Tibetan, shape several times faster.
+
+### Known issue
+
+- OneFont does not read `morx`, the table that many of Apple's fonts use instead of `GSUB`. Thai in Thonburi comes out wrong: vowels and tone marks stand after their consonant on dotted circles. The `fi` and `fl` ligatures are missing in fonts such as Helvetica, Times and Palatino. This is not new in this version.
 
 ## [1.10.0] - 2026-12-13
 
