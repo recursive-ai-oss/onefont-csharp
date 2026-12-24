@@ -92,7 +92,11 @@ internal sealed partial class Engine
             return false;
         }
 
-        delta = store.Delta(Be.U16(d, device), Be.U16(d, device + 2), _gdef.Coordinates);
+        int outer = Be.U16(d, device);
+
+        // A delta set may name tens of thousands of regions of many axes each: sixteen region axes are one unit of work.
+        Charge(store.Cost(outer) >> 4);
+        delta = store.Delta(outer, Be.U16(d, device + 2), _gdef.Coordinates);
         return true;
     }
 
@@ -367,11 +371,7 @@ internal sealed partial class Engine
         }
 
         // The base is the closest preceding glyph that is not a mark (and not excluded by the lookup flags).
-        int j = i - 1;
-        while (j >= 0 && (_buf[j].Class == Gdef.ClassMark || Skip(j)))
-        {
-            j--;
-        }
+        int j = PrecedingBase(i);
 
         if (j < 0)
         {
@@ -449,11 +449,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        int j = i - 1;
-        while (j >= 0 && (_buf[j].Class == Gdef.ClassMark || Skip(j)))
-        {
-            j--;
-        }
+        int j = PrecedingBase(i);
 
         if (j < 0)
         {

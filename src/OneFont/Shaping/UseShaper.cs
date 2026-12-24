@@ -563,7 +563,7 @@ internal sealed class UseShaper : ScriptShaper
             for (int s = 0; s < buffer.Count;)
             {
                 int e = SyllableSupport.SyllableEnd(buffer, s);
-                if (e - s > 1)
+                if (e - s > 1 && e - s <= SyllableSupport.MaxReordered)
                 {
                     FinalReorder(info, s, e);
                 }

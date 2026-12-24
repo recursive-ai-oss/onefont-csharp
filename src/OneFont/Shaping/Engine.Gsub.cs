@@ -80,6 +80,14 @@ internal sealed partial class Engine
             throw Be.Truncated();
         }
 
+        // The growth limit comes first, so a sequence too long to insert is not read at every glyph.
+        if (n > 1 && (_buf.Count + n - 1 > _maxGlyphs || (_budget is { } b && b.Added + n - 1 > b.MaxAdded)))
+        {
+            return false;
+        }
+
+        Charge(n >> 2);
+
         for (int k = 0; k < n; k++)
         {
             if (Be.U16(d, seq + 2 + (2 * k)) >= _numGlyphs)
@@ -96,15 +104,14 @@ internal sealed partial class Engine
             return true;
         }
 
-        if (_buf.Count + n - 1 > _maxGlyphs)
-        {
-            return false;
-        }
-
         GlyphInfo orig = _buf[i];
         if (n > 1)
         {
             _buf.Insert(i + 1, n - 1);
+            if (_budget is { } call)
+            {
+                call.Added += n - 1;
+            }
         }
 
         for (int k = 0; k < n; k++)
@@ -179,8 +186,16 @@ internal sealed partial class Engine
         }
 
         int count = Be.U16(d, set);
+
+        // Entries tried and components compared; four of them are one unit of work, so ordinary sets cost next to nothing.
+        long tried = 0;
         for (int k = 0; k < count; k++)
         {
+            if (_ops + (++tried >> 2) > _maxOps)
+            {
+                break;
+            }
+
             int lig = OtCommon.Offset16(d, set, set + 2 + (2 * k));
             if (lig == 0)
             {
@@ -200,6 +215,7 @@ internal sealed partial class Engine
             bool ok = true;
             for (int c = 1; c < comps; c++)
             {
+                tried++;
                 pos = NextUnskipped(pos);
                 if (pos >= _buf.Count || _buf[pos].Glyph != Be.U16(d, lig + 4 + (2 * (c - 1))))
                 {
@@ -215,10 +231,12 @@ internal sealed partial class Engine
                 continue;
             }
 
+            Charge(tried >> 2);
             Ligate(ligGlyph, comps, mp);
             return true;
         }
 
+        Charge(tried >> 2);
         return false;
     }
 
@@ -310,6 +328,7 @@ internal sealed partial class Engine
             return false;
         }
 
+        Charge((btCount + laCount) >> 2);
         int pos = i;
         for (int k = 0; k < btCount; k++)
         {

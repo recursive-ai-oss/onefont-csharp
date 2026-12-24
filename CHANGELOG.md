@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+Small fonts could make shaping run for minutes or take gigabytes. Text in real fonts shapes exactly as before.
+
+- Ligature entries that cannot match, context rules and lookup records that change nothing, stretches of ignored glyphs and variation deltas over very many regions now count against the work budget.
+- The work and growth budgets are now sums over one call. A text of many short runs (alternating scripts or fallback faces) no longer gets a fresh budget and a fresh growth allowance for every run.
+- Very large numbers of lookups, and layout tables that point many lookups, features or feature variation records at the same data, are read and run within limits.
+- A long stack of combining marks on one base, and a long run of signs in one Indic syllable, took time quadratic in its length.
+
 ## [1.10.0] - 2026-12-13
 
 - Faster shaping of short runs, with the same glyphs, clusters, advances and offsets: a lookup now remembers the glyphs any of its subtables can start at, so glyphs it cannot touch are passed over without trying each subtable (the work budget is charged as before); the last shape plan is reused without hashing; Latin-1 character-map results and GDEF glyph classes are remembered per face; runs under 256 characters prepare their code points on the stack; text below U+0300 finds its grapheme clusters without property lookups. In a benchmark of 20000 different labels ("Item number N") this takes about 5.7 µs per string to about 1.1 µs in a full-size Latin font, and a mixed Latin, Arabic and Devanagari paragraph set runs about nine times faster. `bench/OneFont.Benchmarks` gains `digest` and `distinct` modes, and a test compares the shaped output of every test font over a text corpus with a digest recorded before the change.

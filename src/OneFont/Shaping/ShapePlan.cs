@@ -234,7 +234,7 @@ internal sealed class ShapePlan
     public PlannedLookup[] Gpos { get; private init; } = [];
 
     /// <summary>Answers a syllable shaper's "would this feature change these glyphs" questions, remembered per plan.</summary>
-    public ConcurrentDictionary<long, bool> Probes { get; } = new();
+    public ConcurrentDictionary<long, (bool Changed, long Work)> Probes { get; } = new();
 
     /// <summary>Whether a GPOS lookup came from the kern feature, so the legacy kern table must stay out of the way.</summary>
     public bool HasGposKern { get; private init; }
@@ -298,7 +298,13 @@ internal sealed class ShapePlan
         return shaper.DefaultOn(tag, rtl) ? 1 : 0;
     }
 
-    private static PlannedLookup[] Flatten(SortedDictionary<int, (int Value, uint Mask)> d) => [.. d.Select(kv => new PlannedLookup(kv.Key, kv.Value.Value, kv.Value.Mask))];
+    /// <summary>The most lookups one plan runs per table; those with the highest indices beyond it are not applied.</summary>
+    public const int MaxLookups = 8192;
+
+    // Feature tables can be shared by any number of feature records, so what a plan reads of them is summed.
+    private const int MaxFeatureLookupReads = 1 << 18;
+
+    private static PlannedLookup[] Flatten(SortedDictionary<int, (int Value, uint Mask)> d) => [.. d.Take(MaxLookups).Select(kv => new PlannedLookup(kv.Key, kv.Value.Value, kv.Value.Mask))];
 
     // Walks the feature list of the selected language system and files each enabled feature's lookups under its stage.
     private static void Collect(LayoutTable table, uint[] scripts, uint language, ScriptShaper shaper, FeatureSet user, bool rtl, bool vertical, uint[][] stages, SortedDictionary<int, (int Value, uint Mask)>[] into, out bool kern, out bool rtlm)
@@ -313,8 +319,22 @@ internal sealed class ShapePlan
                 return;
             }
 
+            var seen = new HashSet<int>();
+            var found = new SortedDictionary<int, int>();
+            int reads = MaxFeatureLookupReads;
             foreach (int fi in indices)
             {
+                if (reads <= 0)
+                {
+                    break;
+                }
+
+                // A language system may list one feature any number of times.
+                if (!seen.Add(fi))
+                {
+                    continue;
+                }
+
                 uint tag = table.FeatureTag(fi);
                 int value;
                 if (fi == required)
@@ -350,8 +370,8 @@ internal sealed class ShapePlan
                     }
                 }
 
-                var found = new SortedDictionary<int, int>();
-                table.AddFeatureLookups(fi, value, found);
+                found.Clear();
+                table.AddFeatureLookups(fi, value, found, ref reads);
                 uint mask = shaper.FeatureMask(tag);
                 foreach (KeyValuePair<int, int> kv in found)
                 {

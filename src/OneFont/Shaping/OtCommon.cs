@@ -113,7 +113,8 @@ internal static class OtCommon
                 throw Be.Truncated();
             }
 
-            for (int i = 0; i < n; i++)
+            budget -= n;
+            for (int i = 0; i < n && budget >= 0; i++)
             {
                 int p = cov + 4 + (6 * i);
                 int s = Be.U16(d, p);
@@ -134,6 +135,8 @@ internal static class OtCommon
                     bits[g >> 6] |= 1UL << (g & 63);
                 }
             }
+
+            return budget >= 0;
         }
 
         return true;

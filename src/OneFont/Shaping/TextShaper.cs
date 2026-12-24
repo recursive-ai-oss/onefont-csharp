@@ -135,6 +135,7 @@ internal static class TextShaper
             buffer.Add(new GlyphInfo { Glyph = glyphs[k], Cluster = k, CodePoint = 0x41, Class = cls });
         }
 
+        ShapeScratch.Current.Budget.Begin(glyphs.Length);
         ShapeBuffer(face, buffer, GenericShaper.Instance, Tag.Latn, language, features, glyphs.Length, output, false, false);
     }
 

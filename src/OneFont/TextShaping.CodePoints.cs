@@ -161,6 +161,7 @@ public static partial class TextShaping
             ShapeScratch scratch = ShapeScratch.Current;
             List<ShapedRunGlyph> run = scratch.Run;
             run.Clear();
+            scratch.Budget.Begin(codePoints.Length);
             uint state = script;
             try
             {

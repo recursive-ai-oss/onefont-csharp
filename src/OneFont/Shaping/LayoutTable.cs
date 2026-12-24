@@ -61,6 +61,16 @@ internal sealed class LayoutTable
     private readonly bool[] _parsed;
     private readonly Dictionary<int, int>? _substitutions;
 
+    // The most subtables the lookups of one table may list in all; lookups past it (by index) are treated as absent. Lookups can
+    // share their data, so a small table could otherwise ask for billions.
+    private const int MaxSubtables = 1 << 18;
+
+    // The lookups that fit under MaxSubtables.
+    private readonly int _usableLookups;
+
+    // What working out the lookups' first-glyph sets may still cost, in glyphs listed and words kept; a lookup past it has no set.
+    private long _coverageBudget = 1L << 24;
+
     private LayoutTable(ReadOnlyMemory<byte> data, bool isGpos, int scriptList, int featureList, int lookupList, int lookupCount, Dictionary<int, int>? substitutions)
     {
         _substitutions = substitutions;
@@ -72,6 +82,26 @@ internal sealed class LayoutTable
         LookupCount = lookupCount;
         _lookups = new Lookup?[lookupCount];
         _parsed = new bool[lookupCount];
+        _usableLookups = CountUsableLookups(data.Span, lookupList, lookupCount);
+    }
+
+    private static int CountUsableLookups(ReadOnlySpan<byte> d, int lookupList, int lookupCount)
+    {
+        long subtables = 0;
+        for (int i = 0; i < lookupCount; i++)
+        {
+            int lookup = lookupList + Be.U16(d, lookupList + 2 + (2 * i));
+            if (lookup <= d.Length - 6)
+            {
+                subtables += Be.U16(d, lookup + 4);
+                if (subtables > MaxSubtables)
+                {
+                    return i;
+                }
+            }
+        }
+
+        return lookupCount;
     }
 
     public ReadOnlyMemory<byte> Data { get; }
@@ -143,10 +173,17 @@ internal sealed class LayoutTable
                 return null;
             }
 
+            // Records may share one long condition set: records and conditions read are summed.
+            int reads = MaxVariationReads;
             for (int r = 0; r < count; r++)
             {
+                if (--reads < 0)
+                {
+                    return null;
+                }
+
                 long conditions = fv + (long)Be.U32(d, fv + 8 + (8 * r));
-                if (conditions > d.Length - 2 || !ConditionsHold(d, (int)conditions, coords))
+                if (conditions > d.Length - 2 || !ConditionsHold(d, (int)conditions, coords, ref reads))
                 {
                     continue;
                 }
@@ -187,7 +224,9 @@ internal sealed class LayoutTable
         }
     }
 
-    private static bool ConditionsHold(ReadOnlySpan<byte> d, int set, float[] coords)
+    private const int MaxVariationReads = 1 << 16;
+
+    private static bool ConditionsHold(ReadOnlySpan<byte> d, int set, float[] coords, ref int reads)
     {
         int n = Be.U16(d, set);
         if (set + 2L + (4L * n) > d.Length)
@@ -197,6 +236,11 @@ internal sealed class LayoutTable
 
         for (int i = 0; i < n; i++)
         {
+            if (--reads < 0)
+            {
+                return false;
+            }
+
             long c = set + (long)Be.U32(d, set + 2 + (4 * i));
             if (c > d.Length - 8 || Be.U16(d, (int)c) != 1)
             {
@@ -220,7 +264,7 @@ internal sealed class LayoutTable
     /// <summary>Parses (once) the lookup at <paramref name="index"/>; null when the index is out of range or the lookup is malformed.</summary>
     public Lookup? GetLookup(int index)
     {
-        if ((uint)index >= (uint)LookupCount)
+        if ((uint)index >= (uint)_usableLookups)
         {
             return null;
         }
@@ -301,15 +345,21 @@ internal sealed class LayoutTable
             types[s] = (byte)t;
         }
 
-        return new Lookup(flags, markSet, offsets, types, BuildFirstGlyphs(d, IsGpos, offsets, types));
+        return new Lookup(flags, markSet, offsets, types, BuildFirstGlyphs(d, IsGpos, offsets, types, ref _coverageBudget));
     }
 
     // The glyphs a lookup can start at: the union of the coverage of each subtable's first glyph. Any read that fails, or a union
     // that would take too long to build, gives null so the engine goes on trying every glyph, as it would without the set.
-    private static ulong[]? BuildFirstGlyphs(ReadOnlySpan<byte> d, bool gpos, int[] offsets, byte[] types)
+    private static ulong[]? BuildFirstGlyphs(ReadOnlySpan<byte> d, bool gpos, int[] offsets, byte[] types, ref long budget)
     {
-        var bits = new ulong[1024];
-        long budget = 1L << 20;
+        if (budget <= 0)
+        {
+            return null;
+        }
+
+        // One scratch set per thread; the lookup keeps a copy no longer than its highest glyph needs.
+        ulong[] bits = t_bits ??= new ulong[1024];
+        Array.Clear(bits);
         try
         {
             for (int s = 0; s < offsets.Length; s++)
@@ -369,8 +419,13 @@ internal sealed class LayoutTable
             return null;
         }
 
-        return bits;
+        int words = bits.AsSpan().LastIndexOfAnyExcept(0UL) + 1;
+        budget -= words;
+        return bits.AsSpan(0, words).ToArray();
     }
+
+    [ThreadStatic]
+    private static ulong[]? t_bits;
 
     /// <summary>
     /// Finds the script table for the first of <paramref name="scripts"/> the font has, then the language system for
@@ -476,7 +531,7 @@ internal sealed class LayoutTable
     }
 
     /// <summary>Adds the lookup indices of a feature to <paramref name="into"/>.</summary>
-    public void AddFeatureLookups(int featureIndex, int value, SortedDictionary<int, int> into)
+    public void AddFeatureLookups(int featureIndex, int value, SortedDictionary<int, int> into, ref int reads)
     {
         ReadOnlySpan<byte> d = Data.Span;
         int n = Be.U16(d, _featureList);
@@ -497,6 +552,8 @@ internal sealed class LayoutTable
             throw Be.Truncated();
         }
 
+        count = Math.Min(count, reads);
+        reads -= count;
         for (int i = 0; i < count; i++)
         {
             int li = Be.U16(d, feature + 4 + (2 * i));

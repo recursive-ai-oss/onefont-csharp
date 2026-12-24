@@ -155,6 +155,7 @@ public static partial class TextShaping
         ShapeScratch scratch = ShapeScratch.Current;
         ShapedRun temp = scratch.Temp;
         temp.Clear();
+        scratch.Budget.Begin(text.Length);
         uint script = 0;
         ShapeInto(temp, text, 0, face, 0, rightToLeft, Languages.ToTag(options?.Language), FeaturesOf(options), ref script, options?.Script ?? 0, options?.Vertical ?? false);
         return ToClusters(temp, scratch);
@@ -178,6 +179,7 @@ public static partial class TextShaping
         ArgumentNullException.ThrowIfNull(result);
         ThrowIfTooLong(text);
         result.Clear();
+        ShapeScratch.Current.Budget.Begin(text.Length);
         uint script = 0;
         try
         {

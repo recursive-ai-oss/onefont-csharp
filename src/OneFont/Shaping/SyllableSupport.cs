@@ -9,6 +9,12 @@ internal static class SyllableSupport
     /// <summary>The longest syllable (in glyphs) the shapers reorder as a unit; longer stretches are cut into pieces, which bounds all per-syllable work.</summary>
     public const int MaxSyllable = 48;
 
+    /// <summary>
+    /// The most glyphs a syllable may have grown to and still be reordered. Reordering costs the square of the length, and only a
+    /// font whose substitutions multiply glyphs gets a 48-character syllable past this.
+    /// </summary>
+    public const int MaxReordered = 256;
+
     /// <summary>The dotted circle shown under a mark that has no base.</summary>
     public const int DottedCircle = 0x25CC;
 
@@ -90,10 +96,19 @@ internal static class SyllableSupport
             return false;
         }
 
-        long key = ((long)stage << 40) | ((long)(uint)(a & 0xFFFFF) << 20) | (uint)(b & 0xFFFFF);
-        if (plan.Probes.TryGetValue(key, out bool known))
+        // Each question costs the run it takes to answer it, also when the answer is remembered, so the result of a call does not
+        // depend on what was shaped before it. A call that has spent its work hears "no".
+        ShapeBudget call = ShapeScratch.Current.Budget;
+        if (call.GsubWork >= ShapeBudget.MaxWork)
         {
-            return known;
+            return false;
+        }
+
+        long key = ((long)stage << 40) | ((long)(uint)(a & 0xFFFFF) << 20) | (uint)(b & 0xFFFFF);
+        if (plan.Probes.TryGetValue(key, out (bool Changed, long Work) known))
+        {
+            call.GsubWork += known.Work;
+            return known.Changed;
         }
 
         var tmp = new GlyphBuffer(4);
@@ -104,14 +119,16 @@ internal static class SyllableSupport
         }
 
         int before = tmp.Count;
-        new Engine(gsub, ctx.Layout.Gdef, tmp, ctx.Face.NumGlyphs, 2).Run(plan.Gsub[stage]);
+        var engine = new Engine(gsub, ctx.Layout.Gdef, tmp, ctx.Face.NumGlyphs, 2);
+        engine.Run(plan.Gsub[stage]);
+        call.GsubWork += engine.Work;
         bool changed = tmp.Count != before || tmp[0].Glyph != a || (before > 1 && tmp[1].Glyph != b);
         if (plan.Probes.Count > 8192)
         {
             plan.Probes.Clear();
         }
 
-        plan.Probes[key] = changed;
+        plan.Probes[key] = (changed, engine.Work);
         return changed;
     }
 
