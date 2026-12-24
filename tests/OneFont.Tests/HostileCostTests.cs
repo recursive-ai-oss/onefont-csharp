@@ -213,6 +213,22 @@ public class HostileCostTests
         Assert.False(LayoutTable.Create(data, isGpos: false, [1f])!.HasFeatureSubstitutions);
     }
 
+    [Fact]
+    public void AVariationSelectorTheLigatureDoesNotListDoesNotBlockIt()
+    {
+        // A (glyph 1) and B (glyph 2) make glyph 3; the font has no glyph for U+FE0F, as for the keycap sequence 3 FE0F 20E3.
+        byte[] ligature = new Blob().U16(1).Ref(Blob.Cov(1)).U16(1).Ref(new Blob().U16(1).Ref(new Blob().U16(3, 2, 2))).Build();
+        byte[] gsub = LayoutFont.Table(false, [new FeatureSpec("ccmp", 0)], [new LookupSpec(4, 0, ligature)]);
+        FontFace face = FontFace.Load(LayoutFont.Font(Advances, null, gsub));
+        foreach (string text in new[] { "AB", "A\uFE0FB", "A\uFE0F\uFE0FB" })
+        {
+            IReadOnlyList<ShapedCluster> clusters = TextShaping.ShapeRun(text, face);
+            ShapedGlyph glyph = Assert.Single(clusters.SelectMany(c => c.Glyphs.ToArray()));
+            Assert.Equal(3, glyph.GlyphId);
+            Assert.Equal(text.Length, clusters.Sum(c => c.Length));
+        }
+    }
+
     // A GSUB whose one feature lists `count` lookups that all point at the same lookup table.
     private static byte[] SharedLookups(int count, Bytes lookup)
     {

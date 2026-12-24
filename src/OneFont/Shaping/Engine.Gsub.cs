@@ -213,11 +213,23 @@ internal sealed partial class Engine
             mp[0] = i;
             int pos = i;
             bool ok = true;
+            bool selectors = false;
             for (int c = 1; c < comps; c++)
             {
                 tried++;
                 pos = NextUnskipped(pos);
-                if (pos >= _buf.Count || _buf[pos].Glyph != Be.U16(d, lig + 4 + (2 * (c - 1))))
+                int component = Be.U16(d, lig + 4 + (2 * (c - 1)));
+
+                // A variation selector the ligature does not list does not keep its neighbors apart (Unicode 5.21, default ignorable
+                // code points): emoji fonts spell keycap and other sequences without U+FE0F.
+                while (pos < _buf.Count && _buf[pos].Glyph != component && IsVariationSelector(pos))
+                {
+                    selectors = true;
+                    tried++;
+                    pos = NextUnskipped(pos);
+                }
+
+                if (pos >= _buf.Count || _buf[pos].Glyph != component)
                 {
                     ok = false;
                     break;
@@ -232,12 +244,41 @@ internal sealed partial class Engine
             }
 
             Charge(tried >> 2);
+            if (selectors)
+            {
+                RemoveSelectors(comps, mp);
+            }
+
             Ligate(ligGlyph, comps, mp);
             return true;
         }
 
         Charge(tried >> 2);
         return false;
+    }
+
+    private bool IsVariationSelector(int i) => _buf[i].CodePoint is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF);
+
+    // Takes out the variation selectors a ligature stepped over, which it has absorbed, and moves the component positions with them.
+    private void RemoveSelectors(int comps, int[] mp)
+    {
+        // Walking back from the last component, c is the first component after j.
+        int c = comps - 1;
+        for (int j = mp[comps - 1] - 1; j > mp[0]; j--)
+        {
+            if (j == mp[c - 1])
+            {
+                c--;
+            }
+            else if (IsVariationSelector(j) && !Skip(j))
+            {
+                _buf.RemoveAt(j);
+                for (int k = c; k < comps; k++)
+                {
+                    mp[k]--;
+                }
+            }
+        }
     }
 
     private void Ligate(int ligGlyph, int comps, int[] mp)

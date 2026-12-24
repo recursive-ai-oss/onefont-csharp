@@ -136,7 +136,7 @@ internal sealed partial class Engine
             }
 
             Lookup? lk = _table.GetLookup(pl.Index);
-            if (lk is null)
+            if (lk is null || lk.Count == 0)
             {
                 continue;
             }
