@@ -423,6 +423,7 @@ internal sealed class TrueTypeGlyphs
             throw Be.Truncated();
         }
 
+        pts.Parsed += contours; // counted before the contours are read, so a glyph that fails part way is too
         int count = 0;
         int prevEnd = -1;
         int basePoint = pts.Count;
