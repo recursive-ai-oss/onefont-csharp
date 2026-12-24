@@ -18,6 +18,9 @@ internal sealed class ShapeBudget
     private const long ExtraPerCharacter = 128;
     private const long VisitsPerCharacter = 384;
 
+    // Every subtable of an AAT table walks the whole run: Apple's Thai font has 138, about 141 of work per character.
+    private const long AatPerCharacter = 288;
+
     /// <summary>The least a call may walk over, in glyphs (a lookup passing over a run costs its length).</summary>
     public const long MinVisits = 1L << 28;
 
@@ -40,13 +43,14 @@ internal sealed class ShapeBudget
     public long AatPositioningWork;
 
     /// <summary>What one run of <paramref name="glyphs"/> glyphs may spend of an AAT table after <paramref name="spent"/> in the call.</summary>
-    public long AatRunLimit(int glyphs, long spent) => Math.Max(0, Math.Min(65536 + (1024L * glyphs), MaxExtra - spent));
+    public long AatRunLimit(int glyphs, long spent) => Math.Max(0, Math.Min(65536 + (1024L * glyphs), MaxAat - spent));
 
     /// <summary>The variation regions this call summed for rows over many regions.</summary>
     public readonly Fonts.GlyphBudget Rows = new();
     public long MaxWork = MinWork;
     public long MaxExtra = MinWork;
     public long MaxVisits = MinVisits;
+    public long MaxAat = MinWork;
     public long MaxAdded = MaxAddedFloor;
 
     /// <summary>Starts a call over <paramref name="textLength"/> characters.</summary>
@@ -59,6 +63,7 @@ internal sealed class ShapeBudget
         MaxWork = Math.Max(MinWork, WorkPerCharacter * n);
         MaxExtra = Math.Max(MinWork, ExtraPerCharacter * n);
         MaxVisits = Math.Max(MinVisits, VisitsPerCharacter * n);
+        MaxAat = Math.Max(MinWork, AatPerCharacter * n);
         MaxAdded = Math.Min((7 * n) + 256, Math.Max(MaxAddedFloor, 2 * n));
     }
 }

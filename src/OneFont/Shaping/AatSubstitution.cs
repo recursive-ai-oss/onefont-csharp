@@ -57,7 +57,7 @@ internal ref struct AatSubstitution
             uint flags = chain.DefaultFlags;
 
             // The feature entries in order: a requested setting turns its bits off and on; later entries take precedence.
-            if (!run.Spend(1 + (chain.FeatureCount >> 2)))
+            if (!run.Spend(1 + chain.FeatureCount))
             {
                 break;
             }
