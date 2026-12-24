@@ -182,6 +182,59 @@ public class AatTests
     }
 
     [Fact]
+    public void TurningARunRoundIsPaidFor()
+    {
+        // State tables that stop at once, in alternating directions, before a substitution of 'A'.
+        byte[] stops = AatFont.Subtable(0, new byte[16]);
+        byte[] turned = AatFont.Subtable(0, new byte[16], coverage: 0x40000000);
+        byte[] last = AatFont.Subtable(4, AatFont.Noncontextual(6, (1, 2)));
+        byte[] font = AatFont.Build(("morx", AatFont.Simple([.. Enumerable.Range(0, 4000).Select(i => (i & 1) == 0 ? turned : stops), last])));
+
+        Assert.StartsWith("2@", new AatCase("short", () => font, "A").Shape(), StringComparison.Ordinal);
+        Assert.StartsWith("1@", new AatCase("long", () => font, new string('A', 100_000)).Shape(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GlyphsMovedByInsertionsArePaidFor()
+    {
+        // A machine that stays at the last glyph and inserts at both ends of the run.
+        int[][] states = [[0, 0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0, 0], [2, 2, 2, 2, 2, 3, 2], [0, 0, 0, 0, 0, 4, 0]];
+        byte[] insertion = AatFont.Insertion(
+            [(1, 4), (2, 5), (3, 6)],
+            states,
+            [(0, 0, 0, 0), (2, 0x8000, 0, 0), (2, 0, 0, 0), (3, 0x4000, 0, 0), (3, 0x4000 | 0x0800 | 0x0400 | (1 << 5) | 1, 0, 0)],
+            2);
+        byte[] font = AatFont.Build(("morx", AatFont.Simple(AatFont.Subtable(5, insertion))));
+
+        Assert.InRange(Count(font, "A" + new string('C', 99_998) + "B"), 100_001, 105_000);
+    }
+
+    [Fact]
+    public void FourByteLookupValuePastTheGlyphNumbersIsIgnored()
+    {
+        byte[] lookup = AatFont.Join(AatFont.Words(10, 4, 1, 1), AatFont.Longs(0xFFFFFFFF));
+        byte[] font = AatFont.Build(("morx", AatFont.Simple(AatFont.Subtable(4, lookup))));
+
+        Assert.Equal("1@0,0/0 2@510,0/1 w=1030", new AatCase("four-byte", () => font, "AB").Shape());
+    }
+
+    [Fact]
+    public void KerningSubtablesOfTheOtherDirectionArePaidFor()
+    {
+        byte[] vertical = AatFont.KernSubtable(0, AatFont.KernPairs((1, 1, 5)), 0x8000);
+        byte[] horizontal = AatFont.KernSubtable(0, AatFont.KernPairs((1, 1, -100)));
+        byte[] font = AatFont.Build(
+            ("morx", AatFont.Simple(AatFont.Subtable(4, AatFont.Noncontextual(6, (2, 3))))),
+            ("kern", AatFont.Kern([.. Enumerable.Repeat(vertical, 4000), horizontal])));
+
+        // Every "AA" is a run of its own between the Greek letters; the later ones find the call's budget used up.
+        var run = new ShapedRun();
+        TextShaping.ShapeRun(string.Concat(Enumerable.Repeat("AA\u03B1", 20_000)), FontFace.Load(font), run);
+        Assert.Equal(410, run.Glyphs[0].XAdvance);
+        Assert.Equal(510, run.Glyphs[^3].XAdvance);
+    }
+
+    [Fact]
     public void DamagedTablesNeverThrow()
     {
         foreach (AatCase c in AatCases.All)

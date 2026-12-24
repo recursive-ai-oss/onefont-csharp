@@ -51,17 +51,16 @@ internal ref struct AatPositioning
         {
             foreach (KerxSubtable sub in table.Subtables)
             {
-                if (sub.Vertical != vertical)
-                {
-                    continue;
-                }
-
+                // Also one for the other direction is paid for: every run of a text walks the whole list.
                 if (!run.Spend(1))
                 {
                     break;
                 }
 
-                run.Subtable(sub);
+                if (sub.Vertical == vertical)
+                {
+                    run.Subtable(sub);
+                }
             }
 
             run.Finish();

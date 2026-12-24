@@ -298,7 +298,7 @@ internal static class TextShaper
         buffer.AllocatePositions();
         for (int i = 0; i < count; i++)
         {
-            if (buffer[i].Glyph == AatSubstitution.Deleted)
+            if (aat is not null && buffer[i].Glyph == AatSubstitution.Deleted)
             {
                 continue;
             }
@@ -376,7 +376,7 @@ internal static class TextShaper
         {
             ref GlyphInfo info = ref buffer[i];
             ref GlyphPos pos = ref buffer.Pos[i];
-            if (info.Glyph == AatSubstitution.Deleted)
+            if (aat is not null && info.Glyph == AatSubstitution.Deleted)
             {
                 continue;
             }

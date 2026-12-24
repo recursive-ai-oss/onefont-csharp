@@ -57,7 +57,7 @@ internal ref struct AatSubstitution
             uint flags = chain.DefaultFlags;
 
             // The feature entries in order: a requested setting turns its bits off and on; later entries take precedence.
-            if (!run.Spend(1 + (chain.FeatureCount >> 4)))
+            if (!run.Spend(1 + (chain.FeatureCount >> 2)))
             {
                 break;
             }
@@ -87,9 +87,16 @@ internal ref struct AatSubstitution
                 // Bit 0x10000000 asks for logical order, otherwise the order is that of layout (the reverse of the text in a
                 // right-to-left run); bit 0x40000000 turns the chosen order round.
                 bool backwards = (sub.Coverage & 0x40000000) != 0 ^ (rtl && (sub.Coverage & 0x10000000) == 0);
-                if (backwards != reversed)
+                // A subtable of an unknown type changes nothing, and a noncontextual one does the same in either order: neither is
+                // worth turning the run round for.
+                if (sub.Type is not (0 or 1 or 2 or 4 or 5))
                 {
-                    if (!run.Spend(buffer.Count >> 6))
+                    continue;
+                }
+
+                if (backwards != reversed && sub.Type != 4)
+                {
+                    if (!run.Spend(buffer.Count >> 1))
                     {
                         break;
                     }
@@ -392,12 +399,12 @@ internal ref struct AatSubstitution
     }
 
     // A value of 0 means no substitution; 0xFFFF deletes the glyph. A value past the font's last glyph is kept: fonts use such
-    // numbers to mark a glyph for a later subtable.
+    // numbers to mark a glyph for a later subtable. A 4-byte value (lookup format 10) above 0xFFFF is no glyph number.
     private void Replace(ReadOnlySpan<byte> lookup, int i)
     {
         ref GlyphInfo info = ref _buffer[i];
         if (info.Glyph != Deleted && AatLookup.TryGet(lookup, info.Glyph, _numGlyphs, 2, out uint value)
-            && value != 0)
+            && value is > 0 and <= Deleted)
         {
             info.Glyph = (int)value;
         }
@@ -639,7 +646,8 @@ internal ref struct AatSubstitution
         }
 
         _buffer.Insert(at, count);
-        _left -= Math.Min(_left, (_buffer.Moved - moved) >> 6);
+        // The records moved to open the gap are paid for in full: a machine can make the edits jump from end to end of the run.
+        _left -= Math.Min(_left, _buffer.Moved - moved);
         _budget.Added += count;
         for (int k = 0; k < count; k++)
         {
