@@ -273,9 +273,13 @@ internal static class CffSubset
         // New glyph tables.
         int m = order.Count + (addEmpty ? 1 : 0);
         var newCharStrings = new List<byte[]>(m);
+        // Charstrings, private dictionaries and local subroutines may share bytes; each use is copied, so the lengths are added up.
+        long left = (8L * cff.Length) + 65536;
         foreach (int g in order)
         {
-            newCharStrings.Add(charStrings.Get(cff, g).ToArray());
+            ReadOnlySpan<byte> code = charStrings.Get(cff, g);
+            Spend(ref left, code.Length);
+            newCharStrings.Add(code.ToArray());
         }
 
         var newIds = new List<int>(m);
@@ -391,6 +395,7 @@ internal static class CffSubset
                 throw Be.Truncated();
             }
 
+            Spend(ref left, sizeOff[0]);
             ReadOnlySpan<byte> pd = cff.Slice(sizeOff[1], sizeOff[0]);
             List<Entry> pdEntries = ParseDict(pd);
             Entry? subrs = Find(pdEntries, OpSubrs);
@@ -405,6 +410,7 @@ internal static class CffSubset
                 }
 
                 Index si = Index.Read(cff, (int)at);
+                Spend(ref left, si.End - si.Start);
                 subrIndex = cff[si.Start..si.End].ToArray();
             }
 
@@ -530,6 +536,15 @@ internal static class CffSubset
         return o.ToArray();
     }
 
+    private static void Spend(ref long left, int bytes)
+    {
+        left -= bytes;
+        if (left < 0)
+        {
+            throw new FontFormatException("The kept glyphs repeat too much of the CFF table.");
+        }
+    }
+
     private static int SingleInt(ReadOnlySpan<byte> d, Entry e)
     {
         int[] v = Ints(d, e);
@@ -594,7 +609,7 @@ internal static class CffSubset
         return ids;
     }
 
-    private static void ReadFdSelect(ReadOnlySpan<byte> cff, int off, int count, int fdCount, int[] result)
+    internal static void ReadFdSelect(ReadOnlySpan<byte> cff, int off, int count, int fdCount, int[] result)
     {
         int fmt = Be.U8(cff, off);
         if (fmt == 0)
@@ -607,15 +622,19 @@ internal static class CffSubset
         else if (fmt == 3)
         {
             int n = Be.U16(cff, off + 1);
+            int done = 0; // ranges ascend; one that goes back would fill the same glyphs again
             for (int r = 0; r < n; r++)
             {
                 int first = Be.U16(cff, off + 3 + (3 * r));
                 int fd = Be.U8(cff, off + 5 + (3 * r));
                 int next = Be.U16(cff, off + 6 + (3 * r));
-                for (int g = first; g < next && g < count; g++)
+                int g = Math.Max(first, done);
+                for (; g < next && g < count; g++)
                 {
                     result[g] = fd;
                 }
+
+                done = g;
             }
         }
         else

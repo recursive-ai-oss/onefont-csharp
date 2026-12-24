@@ -9,6 +9,9 @@ internal sealed class GvarTable
 {
     private const int MaxTuples = 4095;
 
+    /// <summary>The most points all the tuples of one outline may process, composite components included.</summary>
+    public const long MaxOutlineWork = 4_000_000;
+
     private readonly ReadOnlyMemory<byte> _data;
     private readonly int _axisCount;
     private readonly int _sharedCount;
@@ -69,7 +72,8 @@ internal sealed class GvarTable
     /// <param name="contourEnds">The last point of each contour, for interpolation; empty for a composite, whose deltas are never interpolated.</param>
     /// <param name="dx">Receives the x deltas.</param>
     /// <param name="dy">Receives the y deltas.</param>
-    public bool GetDeltas(int glyph, ReadOnlySpan<float> coords, ReadOnlySpan<float> ox, ReadOnlySpan<float> oy, ReadOnlySpan<int> contourEnds, float[] dx, float[] dy)
+    /// <param name="work">The work done on this outline so far: axes per tuple header read and points per tuple applied.</param>
+    public bool GetDeltas(int glyph, ReadOnlySpan<float> coords, ReadOnlySpan<float> ox, ReadOnlySpan<float> oy, ReadOnlySpan<int> contourEnds, float[] dx, float[] dy, ref long work)
     {
         if ((uint)glyph >= (uint)_glyphCount)
         {
@@ -117,10 +121,11 @@ internal sealed class GvarTable
         var peak = new float[_axisCount];
         var from = new float[_axisCount];
         var to = new float[_axisCount];
-        float[]? tx = null, ty = null;
+        float[]? tx = null, ty = null, xBuffer = null, yBuffer = null;
         bool[]? touched = null;
         for (int t = 0; t < tupleCount; t++)
         {
+            Charge(ref work, _axisCount);
             int dataSize = Be.U16(g, hp);
             int index = Be.U16(g, hp + 2);
             hp += 4;
@@ -179,6 +184,7 @@ internal sealed class GvarTable
                 continue;
             }
 
+            Charge(ref work, pointCount);
             int tp = dataStart;
             int[]? points = sharedPoints;
             if ((index & 0x2000) != 0)
@@ -192,8 +198,11 @@ internal sealed class GvarTable
             }
 
             int n = points?.Length ?? pointCount;
-            float[] xs = new float[n];
-            float[] ys = new float[n];
+            // One pair of buffers for all the tuples: a glyph may have thousands of them over tens of thousands of points.
+            Span<float> xs = (xBuffer ??= new float[pointCount]).AsSpan(0, n);
+            Span<float> ys = (yBuffer ??= new float[pointCount]).AsSpan(0, n);
+            xs.Clear();
+            ys.Clear();
             ReadDeltas(g, ref tp, xs);
             ReadDeltas(g, ref tp, ys);
             any = true;
@@ -355,8 +364,17 @@ internal sealed class GvarTable
         return points;
     }
 
+    private static void Charge(ref long work, int more)
+    {
+        work += more;
+        if (work > MaxOutlineWork)
+        {
+            throw new FontFormatException("A glyph has too much variation data.");
+        }
+    }
+
     // Packed deltas: runs of zeros, bytes or words.
-    private static void ReadDeltas(ReadOnlySpan<byte> g, ref int p, float[] into)
+    private static void ReadDeltas(ReadOnlySpan<byte> g, ref int p, Span<float> into)
     {
         int n = 0;
         while (n < into.Length)

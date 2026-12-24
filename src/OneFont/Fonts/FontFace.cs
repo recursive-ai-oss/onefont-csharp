@@ -7,6 +7,7 @@ namespace OneFont.Fonts;
 internal sealed class FontData
 {
     private const int MaxCachedOutlines = 8192;
+    private const int MaxCachedSegments = 1 << 21; // path segments across the cached outlines; one outline may have 2^18
     private const int MaxCachedKerningPairs = 1 << 16;
 
     private readonly Dictionary<uint, ReadOnlyMemory<byte>> _tables;
@@ -18,6 +19,12 @@ internal sealed class FontData
     private readonly KernTable? _kern;
     private readonly ConcurrentDictionary<int, GlyphOutline> _outlines = new();
     private readonly ConcurrentDictionary<uint, int> _kerning = new();
+    private readonly ConcurrentDictionary<int, string> _badOutlines = new(); // why a damaged glyph has none, so it is worked out once
+    private readonly GlyphBudget _shapingWork = new();
+    private readonly GlyphBudget _bearingWork = new(); // side bearings are not shaping: asking for them must not change advances
+    private int _cachedSegments;
+    private int[]? _outlineTops;
+    private readonly NameReader _names;
     private readonly HvarTable? _hvar;
     private readonly VerticalMetrics? _vertical;
     private BaseTable? _base;
@@ -25,9 +32,10 @@ internal sealed class FontData
     private readonly int[]? _advanceCache;
     private readonly int[]? _lsbCache;
 
-    private FontData(Dictionary<uint, ReadOnlyMemory<byte>> tables, VariationSpace? space, float[]? coords, float[]? userValues)
+    private FontData(Dictionary<uint, ReadOnlyMemory<byte>> tables, NameReader names, VariationSpace? space, float[]? coords, float[]? userValues)
     {
         _tables = tables;
+        _names = names;
         Space = space;
         if (space is not null)
         {
@@ -168,11 +176,10 @@ internal sealed class FontData
             UnderlineThickness = Be.I16(post.Span, 10);
         }
 
-        ReadOnlyMemory<byte> name = Table("name", required: false);
-        string? family = NameTable.Get(name, NameTable.TypographicFamily) ?? NameTable.Get(name, NameTable.Family);
-        string? sub = NameTable.Get(name, NameTable.TypographicSubfamily) ?? NameTable.Get(name, NameTable.Subfamily);
-        FullName = NameTable.Get(name, NameTable.FullName);
-        PostScriptName = NameTable.Get(name, NameTable.PostScriptName);
+        string? family = names.Get(NameTable.TypographicFamily) ?? names.Get(NameTable.Family);
+        string? sub = names.Get(NameTable.TypographicSubfamily) ?? names.Get(NameTable.Subfamily);
+        FullName = names.Get(NameTable.FullName);
+        PostScriptName = names.Get(NameTable.PostScriptName);
         FamilyName = family ?? FullName ?? PostScriptName ?? "Unknown";
         SubfamilyName = sub ?? (IsBold ? (IsItalic ? "Bold Italic" : "Bold") : (IsItalic ? "Italic" : "Regular"));
 
@@ -184,13 +191,19 @@ internal sealed class FontData
         }
 
         // Vertical metrics (vhea, vmtx, VORG, VVAR); a font without usable vhea and vmtx has none and gets the fallbacks below.
-        _vertical = VerticalMetrics.TryCreate(_tables, NumGlyphs, Coordinates);
+        _vertical = VerticalMetrics.TryCreate(_tables, NumGlyphs, Coordinates, _shapingWork);
 
         if (Coordinates.Length > 0 && _tables.TryGetValue(Be.Tag("MVAR"), out ReadOnlyMemory<byte> mv) && MvarTable.Create(mv) is { } mvar)
         {
             ApplyMvar(mvar);
         }
     }
+
+    /// <summary>The glyph program work charged so far for advances and vertical metrics.</summary>
+    public long ShapingWork => _shapingWork.Used;
+
+    /// <summary>The path segments of the outlines cached now.</summary>
+    public int CachedSegments => Volatile.Read(ref _cachedSegments);
 
     public int UnitsPerEm { get; }
 
@@ -288,7 +301,15 @@ internal sealed class FontData
     public static FontData Create(Dictionary<uint, ReadOnlyMemory<byte>> tables)
     {
         ReadOnlyMemory<byte> name = tables.TryGetValue(Be.Tag("name"), out ReadOnlyMemory<byte> n) ? n : default;
-        return new FontData(tables, VariationSpace.Create(tables, name), null, null);
+        var names = new NameReader(name);
+
+        // The face's own names first: the names of axes and instances share the same budget.
+        foreach (int id in (ReadOnlySpan<int>)[NameTable.TypographicFamily, NameTable.Family, NameTable.TypographicSubfamily, NameTable.Subfamily, NameTable.FullName, NameTable.PostScriptName])
+        {
+            names.Get(id);
+        }
+
+        return new FontData(tables, names, VariationSpace.Create(tables, names), null, null);
     }
 
     /// <summary>The same font at other axis values: shares the tables, has its own caches. Returns this when the values give the default instance.</summary>
@@ -299,10 +320,10 @@ internal sealed class FontData
         float[] coords = Space!.Normalize(user, set);
         if (!Array.Exists(coords, c => c != 0))
         {
-            return Coordinates.Length == 0 && Equals(user, UserValues) ? this : new FontData(_tables, Space, null, user);
+            return Coordinates.Length == 0 && Equals(user, UserValues) ? this : new FontData(_tables, _names, Space, null, user);
         }
 
-        return new FontData(_tables, Space, coords, user);
+        return new FontData(_tables, _names, Space, coords, user);
     }
 
     private static float[] DefaultUserValues(VariationSpace space)
@@ -390,6 +411,11 @@ internal sealed class FontData
         int cached = _advanceCache[glyph];
         if (cached == int.MinValue)
         {
+            if (!_shapingWork.HasRoom)
+            {
+                return baseAdvance;
+            }
+
             cached = baseAdvance + AdvanceDelta(glyph);
             _advanceCache[glyph] = cached;
         }
@@ -403,13 +429,13 @@ internal sealed class FontData
         float delta = 0;
         if (_hvar is not null)
         {
-            delta = _hvar.AdvanceDelta(glyph, Coordinates);
+            delta = _hvar.AdvanceDelta(glyph, Coordinates, _shapingWork);
         }
         else if (_glyf is not null)
         {
             try
             {
-                if (_glyf.TryGetPhantomMetrics(glyph, out float adv, out _, out _, out _))
+                if (_glyf.TryGetPhantomMetrics(glyph, _shapingWork, out float adv, out _, out _, out _))
                 {
                     delta = adv;
                 }
@@ -489,9 +515,39 @@ internal sealed class FontData
             return y;
         }
 
-        GlyphOutline outline = GetOutlineOrEmpty(glyph);
+        return _vertical.GetTopSideBearing(glyph) + OutlineTop(glyph);
+    }
+
+    // The highest point of a glyph's control box, worked out once per glyph and within the shaping budget: a vertical run asks for
+    // it at every occurrence.
+    private int OutlineTop(int glyph)
+    {
+        int[]? tops = _outlineTops;
+        if (tops is null)
+        {
+            tops = new int[65536];
+            Array.Fill(tops, int.MinValue);
+            tops = Interlocked.CompareExchange(ref _outlineTops, tops, null) ?? tops;
+        }
+
+        if ((uint)glyph < (uint)tops.Length && tops[glyph] != int.MinValue)
+        {
+            return tops[glyph];
+        }
+
+        if (!_shapingWork.HasRoom)
+        {
+            return 0;
+        }
+
+        GlyphOutline outline = OutlineOrEmpty(glyph, _shapingWork);
         int top = outline.IsEmpty ? 0 : ItemVariationStore.RoundHalfUp(outline.ControlBox().MaxY);
-        return _vertical.GetTopSideBearing(glyph) + top;
+        if ((uint)glyph < (uint)tops.Length)
+        {
+            tops[glyph] = top;
+        }
+
+        return top;
     }
 
     /// <summary>Left side bearing in font units.</summary>
@@ -506,6 +562,11 @@ internal sealed class FontData
         int cached = _lsbCache[glyph];
         if (cached == int.MinValue)
         {
+            if (!_bearingWork.HasRoom)
+            {
+                return lsb;
+            }
+
             cached = lsb + LsbDelta(glyph, lsb);
             _lsbCache[glyph] = cached;
         }
@@ -515,7 +576,7 @@ internal sealed class FontData
 
     private int LsbDelta(int glyph, int lsb)
     {
-        float? d = _hvar?.LsbDelta(glyph, Coordinates);
+        float? d = _hvar?.LsbDelta(glyph, Coordinates, _bearingWork);
         if (d is not null)
         {
             return ItemVariationStore.RoundHalfUp(d.Value);
@@ -529,7 +590,7 @@ internal sealed class FontData
         // No LSB mapping: the left bearing is the glyph's smallest x less the left phantom point, which sits at xMin - lsb.
         try
         {
-            if (_glyf.TryGetPhantomMetrics(glyph, out _, out float origin, out float minX, out int headerXMin))
+            if (_glyf.TryGetPhantomMetrics(glyph, _bearingWork, out _, out float origin, out float minX, out int headerXMin))
             {
                 return ItemVariationStore.RoundHalfUp(minX - headerXMin - origin);
             }
@@ -562,32 +623,74 @@ internal sealed class FontData
             return o;
         }
 
-        o = _cff is not null ? _cff.Load(glyph) : _glyf is not null ? _glyf.Load(glyph) : GlyphOutline.Empty;
-        if (_outlines.Count >= MaxCachedOutlines)
+        if (_badOutlines.TryGetValue(glyph, out string? why))
         {
-            _outlines.Clear();
+            throw new FontFormatException(why);
         }
 
-        _outlines[glyph] = o;
-        return o;
+        return LoadOutline(glyph, null);
     }
 
     /// <summary>The cached outline, or the empty outline for an id out of range, a font without outlines (bitmap-only) or a damaged glyph.</summary>
-    public GlyphOutline GetOutlineOrEmpty(int glyph)
+    public GlyphOutline GetOutlineOrEmpty(int glyph) => OutlineOrEmpty(glyph, null);
+
+    private GlyphOutline OutlineOrEmpty(int glyph, GlyphBudget? budget)
     {
         if (glyph < 0 || (_cff is null && _glyf is null))
         {
             return GlyphOutline.Empty;
         }
 
+        if (_outlines.TryGetValue(glyph, out GlyphOutline? o))
+        {
+            return o;
+        }
+
+        if (_badOutlines.ContainsKey(glyph))
+        {
+            return GlyphOutline.Empty;
+        }
+
         try
         {
-            return GetOutline(glyph);
+            return LoadOutline(glyph, budget);
         }
         catch (FontFormatException)
         {
             return GlyphOutline.Empty;
         }
+    }
+
+    private GlyphOutline LoadOutline(int glyph, GlyphBudget? budget)
+    {
+        GlyphOutline o;
+        try
+        {
+            o = _cff is not null ? _cff.Load(glyph, budget) : _glyf is not null ? _glyf.Load(glyph, budget) : GlyphOutline.Empty;
+        }
+        catch (FontFormatException e)
+        {
+            // Running a damaged glyph to its limit is costly; do it once.
+            if ((uint)glyph <= 0xFFFF)
+            {
+                _badOutlines[glyph] = e.Message;
+            }
+
+            throw;
+        }
+
+        if (_outlines.Count >= MaxCachedOutlines || Volatile.Read(ref _cachedSegments) + o.Verbs.Length > MaxCachedSegments)
+        {
+            _outlines.Clear();
+            Volatile.Write(ref _cachedSegments, 0);
+        }
+
+        if (_outlines.TryAdd(glyph, o))
+        {
+            Interlocked.Add(ref _cachedSegments, o.Verbs.Length);
+        }
+
+        return o;
     }
 
     /// <summary>The pair adjustment GPOS <c>kern</c> (or the legacy <c>kern</c> table) gives for two adjacent glyphs, in font units. Cached.</summary>

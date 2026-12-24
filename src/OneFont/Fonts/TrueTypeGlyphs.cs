@@ -34,11 +34,17 @@ internal sealed class TrueTypeGlyphs
     }
 
     /// <summary>Loads and converts one glyph. Out-of-range ids and empty glyphs give <see cref="GlyphOutline.Empty"/>.</summary>
-    public GlyphOutline Load(int glyphId)
+    public GlyphOutline Load(int glyphId, GlyphBudget? budget = null)
     {
         var pts = new PointBuffer();
-        bool found = Append(pts, glyphId);
-        return found ? pts.ToOutline() : GlyphOutline.Empty;
+        try
+        {
+            return Append(pts, glyphId) ? pts.ToOutline() : GlyphOutline.Empty;
+        }
+        finally
+        {
+            budget?.Charge(pts.Work + pts.Parsed);
+        }
     }
 
     /// <summary>
@@ -46,7 +52,7 @@ internal sealed class TrueTypeGlyphs
     /// the left phantom point, the smallest x of the varied points and the <c>xMin</c> the glyph header declares. False when the glyph has
     /// no variation data or no outline.
     /// </summary>
-    public bool TryGetPhantomMetrics(int glyphId, out float advanceDelta, out float originDelta, out float minX, out int headerXMin)
+    public bool TryGetPhantomMetrics(int glyphId, GlyphBudget budget, out float advanceDelta, out float originDelta, out float minX, out int headerXMin)
     {
         advanceDelta = originDelta = minX = 0;
         headerXMin = 0;
@@ -59,9 +65,17 @@ internal sealed class TrueTypeGlyphs
         {
             // A glyph with no glyf data still has the four phantom points, and gvar may move them.
             var dx = new float[4];
-            if (!_gvar.GetDeltas(glyphId, _coords, default, default, default, dx, new float[4]))
+            long work = 0;
+            try
             {
-                return false;
+                if (!_gvar.GetDeltas(glyphId, _coords, default, default, default, dx, new float[4], ref work))
+                {
+                    return false;
+                }
+            }
+            finally
+            {
+                budget.Charge(work);
             }
 
             advanceDelta = dx[1] - dx[0];
@@ -69,7 +83,15 @@ internal sealed class TrueTypeGlyphs
         }
 
         var pts = new PointBuffer();
-        Append(pts, glyphId);
+        try
+        {
+            Append(pts, glyphId);
+        }
+        finally
+        {
+            budget.Charge(pts.Work + pts.Parsed);
+        }
+
         if (!pts.HavePhantom)
         {
             return false;
@@ -288,7 +310,7 @@ internal sealed class TrueTypeGlyphs
             int n = CountComponents(data);
             var dx = new float[n + 4];
             var dy = new float[n + 4];
-            if (_gvar.GetDeltas(glyphId, _coords, default, default, default, dx, dy))
+            if (_gvar.GetDeltas(glyphId, _coords, default, default, default, dx, dy, ref pts.Work))
             {
                 placement.OffsetDx = dx;
                 placement.OffsetDy = dy;
@@ -426,6 +448,7 @@ internal sealed class TrueTypeGlyphs
         int insLen = Be.U16(d, p);
         p += 2 + insLen;
         pts.Reserve(count);
+        pts.Parsed += count;
 
         // Flags, with the repeat shorthand. A run may not pass the point count.
         var flags = new byte[count];
@@ -502,7 +525,7 @@ internal sealed class TrueTypeGlyphs
             ends[i] = Be.U16(d, 10 + (2 * i));
         }
 
-        if (!_gvar!.GetDeltas(glyphId, _coords, pts.X.AsSpan(basePoint, count), pts.Y.AsSpan(basePoint, count), ends, dx, dy))
+        if (!_gvar!.GetDeltas(glyphId, _coords, pts.X.AsSpan(basePoint, count), pts.Y.AsSpan(basePoint, count), ends, dx, dy, ref pts.Work))
         {
             return;
         }
@@ -530,6 +553,12 @@ internal sealed class TrueTypeGlyphs
         public bool[] OnCurve { get; private set; } = new bool[64];
 
         public int Count { get; set; }
+
+        /// <summary>The <c>gvar</c> work done for this outline so far.</summary>
+        public long Work;
+
+        /// <summary>The points of the simple glyphs read, a damaged one's included.</summary>
+        public long Parsed;
 
         public bool HavePhantom { get; private set; }
 

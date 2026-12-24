@@ -84,10 +84,24 @@ internal sealed class CffGlyphs
             }
 
             _fontDicts = new FontDict[fds.Count];
+            // Font and private dictionaries may point at the same bytes, so what is parsed is added up; one shared private
+            // dictionary is read once.
+            long left = (8L * d.Length) + 65536;
+            var seen = new Dictionary<(double Size, double Offset), FontDict>();
             for (int i = 0; i < fds.Count; i++)
             {
-                Dictionary<int, double[]> fd = ParseDict(fds.Get(d, i), isV2);
-                _fontDicts[i] = ReadPrivate(d, fd, isV2);
+                ReadOnlySpan<byte> bytes = fds.Get(d, i);
+                Spend(ref left, bytes.Length);
+                Dictionary<int, double[]> fd = ParseDict(bytes, isV2);
+                if (!fd.TryGetValue(18, out double[]? priv) || priv.Length < 2)
+                {
+                    _fontDicts[i] = new FontDict();
+                }
+                else if (!seen.TryGetValue((priv[0], priv[1]), out _fontDicts[i]!))
+                {
+                    Spend(ref left, ToOffset(priv[0]));
+                    _fontDicts[i] = seen[(priv[0], priv[1])] = ReadPrivate(d, fd, isV2);
+                }
             }
 
             if (!top.TryGetValue(0x0C25, out double[]? fdSel) || fdSel.Length < 1)
@@ -125,7 +139,7 @@ internal sealed class CffGlyphs
     public int NumGlyphs { get; }
 
     /// <summary>Runs the glyph's charstring and returns its outline. Out-of-range ids give an empty outline.</summary>
-    public GlyphOutline Load(int glyphId)
+    public GlyphOutline Load(int glyphId, GlyphBudget? budget = null)
     {
         if ((uint)glyphId >= (uint)NumGlyphs)
         {
@@ -135,7 +149,15 @@ internal sealed class CffGlyphs
         ReadOnlySpan<byte> d = _data.Span;
         ReadOnlyMemory<byte> code = _charStrings.GetMemory(d, _data, glyphId);
         FontDict fd = _fontDicts[SelectFd(glyphId)];
-        return new Interpreter(this, fd).Run(code);
+        var interpreter = new Interpreter(this, fd);
+        try
+        {
+            return interpreter.Run(code);
+        }
+        finally
+        {
+            budget?.Charge(interpreter.Operators);
+        }
     }
 
     private int SelectFd(int glyph)
@@ -266,6 +288,15 @@ internal sealed class CffGlyphs
         return fd;
     }
 
+    private static void Spend(ref long left, int bytes)
+    {
+        left -= bytes;
+        if (left < 0)
+        {
+            throw new FontFormatException("The CFF font dictionaries repeat too much data.");
+        }
+    }
+
     private static int ToOffset(double v)
     {
         if (!(v >= 0 && v <= int.MaxValue))
@@ -352,22 +383,23 @@ internal sealed class CffGlyphs
                     return double.TryParse(text[..n], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) ? v : 0;
                 }
 
-                string piece = nib switch
-                {
-                    < 10 => ((char)('0' + nib)).ToString(),
-                    10 => ".",
-                    11 => "E",
-                    12 => "E-",
-                    14 => "-",
-                    _ => throw new FontFormatException("Invalid CFF real number."),
-                };
-                if (n + piece.Length > text.Length)
+                if (n + (nib == 12 ? 2 : 1) > text.Length)
                 {
                     throw new FontFormatException("A CFF real number is too long.");
                 }
 
-                piece.CopyTo(text[n..]);
-                n += piece.Length;
+                text[n++] = nib switch
+                {
+                    < 10 => (char)('0' + nib),
+                    10 => '.',
+                    11 or 12 => 'E',
+                    14 => '-',
+                    _ => throw new FontFormatException("Invalid CFF real number."),
+                };
+                if (nib == 12)
+                {
+                    text[n++] = '-';
+                }
             }
         }
     }
@@ -486,6 +518,9 @@ internal sealed class CffGlyphs
         private int _vsIndex;
         private float[] _scalars = [];
         private int _scalarCount = -1;
+
+        /// <summary>The operators and operands run so far, the values moved or regions weighed by the costly ones included.</summary>
+        public int Operators => _ops;
 
         public Interpreter(CffGlyphs font, FontDict fd)
         {
@@ -735,6 +770,9 @@ internal sealed class CffGlyphs
                 {
                     throw new FontFormatException("A vsindex selects no variation data.");
                 }
+
+                // A charstring can ask for the scalars again and again; they count towards the operator limit.
+                _ops += _scalarCount;
             }
 
             int k = _scalarCount;
@@ -1154,6 +1192,8 @@ internal sealed class CffGlyphs
                         throw new FontFormatException("Invalid roll in a charstring.");
                     }
 
+                    // A roll moves up to the whole stack, so it costs what it moves.
+                    _ops += n;
                     if (n > 0)
                     {
                         j = ((j % n) + n) % n;

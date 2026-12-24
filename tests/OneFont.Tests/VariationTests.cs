@@ -349,6 +349,7 @@ public class VariationTests
     [Fact]
     public void GvarTuplesHandleSharedPrivateAndIntermediateRegions()
     {
+        long work = 0;
         // A square with four points. Tuple 0 (shared points 0 and 2, peak 1) moves x of those two; tuple 1 (private points, intermediate
         // region 0.2 to 0.8 with peak 0.5) moves y of point 3 only.
         byte[] gvar = SyntheticGvar.Build();
@@ -358,44 +359,45 @@ public class VariationTests
         int[] ends = [3];
 
         float[] dx = new float[8], dy = new float[8];
-        Assert.True(table.GetDeltas(0, [1f], ox, oy, ends, dx, dy));
+        Assert.True(table.GetDeltas(0, [1f], ox, oy, ends, dx, dy, ref work));
         // Full coordinate: tuple 0 at scalar 1. Points 1 and 3 are interpolated from the touched ones (same x, so they take that delta).
         Assert.Equal([10f, 30f, 30f, 10f], dx[..4]);
         Assert.Equal([0f, 0f, 0f, 0f], dy[..4]);
 
         // Coordinate 0.5: tuple 0 scales by 0.5, tuple 1 sits on its peak.
         dx = new float[8]; dy = new float[8];
-        Assert.True(table.GetDeltas(0, [0.5f], ox, oy, ends, dx, dy));
+        Assert.True(table.GetDeltas(0, [0.5f], ox, oy, ends, dx, dy, ref work));
         Assert.Equal([5f, 15f, 15f, 5f], dx[..4]);
         Assert.Equal([80f, 80f, 80f, 80f], dy[..4]); // one touched point moves its whole contour
 
         // Coordinate 0.35 is halfway up the intermediate region: its scalar is (0.35 - 0.2) / (0.5 - 0.2) = 0.5.
         dx = new float[8]; dy = new float[8];
-        Assert.True(table.GetDeltas(0, [0.35f], ox, oy, ends, dx, dy));
+        Assert.True(table.GetDeltas(0, [0.35f], ox, oy, ends, dx, dy, ref work));
         Assert.Equal(40f, dy[0], 2);
 
         // Outside the region (0.9 is past its end) the intermediate tuple does nothing.
         dx = new float[8]; dy = new float[8];
-        Assert.True(table.GetDeltas(0, [0.9f], ox, oy, ends, dx, dy));
+        Assert.True(table.GetDeltas(0, [0.9f], ox, oy, ends, dx, dy, ref work));
         Assert.Equal(0f, dy[0]);
 
         // The default coordinate changes nothing; a glyph without data reports false.
         dx = new float[8]; dy = new float[8];
-        Assert.False(table.GetDeltas(0, [0f], ox, oy, ends, dx, dy));
+        Assert.False(table.GetDeltas(0, [0f], ox, oy, ends, dx, dy, ref work));
         Assert.All(dx, v => Assert.Equal(0f, v));
-        Assert.False(table.GetDeltas(1, [1f], ox, oy, ends, new float[8], new float[8]));
+        Assert.False(table.GetDeltas(1, [1f], ox, oy, ends, new float[8], new float[8], ref work));
     }
 
     [Fact]
     public void UntouchedPointsAreInterpolatedBetweenTouchedOnes()
     {
+        long work = 0;
         byte[] gvar = SyntheticGvar.BuildIup();
         GvarTable table = GvarTable.Create(gvar, 1)!;
         // Points on a line in x: 0, 40, 100, 200, with deltas given for the first and last only (10 and 30).
         float[] ox = [0, 40, 100, 200];
         float[] oy = [0, 0, 50, 50];
         float[] dx = new float[8], dy = new float[8];
-        Assert.True(table.GetDeltas(0, [1f], ox, oy, [3], dx, dy));
+        Assert.True(table.GetDeltas(0, [1f], ox, oy, [3], dx, dy, ref work));
         Assert.Equal(10f, dx[0]);
         Assert.Equal(10f + (20f * 40 / 200), dx[1], 3);
         Assert.Equal(10f + (20f * 100 / 200), dx[2], 3);
