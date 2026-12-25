@@ -104,10 +104,16 @@ internal static class TextShaper
                 buffer = GlyphBuffer.Rent(end - start);
                 OtFace layout = face.Layout;
                 bool classes = layout.Gdef is { HasGlyphClasses: true };
+                bool spells = face.Aat is null && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance);
                 for (int k = start; k < end; k++)
                 {
                     int cp = codePoints[k];
                     int glyph = face.GetGlyphIndex(cp);
+                    if (glyph == 0 && spells && MarkOrder.AddSpelled(face, buffer, cp, clusters[k]))
+                    {
+                        continue;
+                    }
+
                     byte cls = classes ? (byte)layout.Gdef!.GlyphClass(glyph) : (Scripts.IsMark(cp) ? (byte)Gdef.ClassMark : (byte)Gdef.ClassBase);
                     buffer.Add(new GlyphInfo { Glyph = glyph, Cluster = clusters[k], CodePoint = cp, Class = cls });
                 }

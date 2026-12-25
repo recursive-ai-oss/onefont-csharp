@@ -63,6 +63,23 @@ public class HebrewMarkTests
         Assert.Equal("\uFB2A", Shape(face, "\u05E9\u05C1", off));
     }
 
+    [Theory]
+    [InlineData("\uFB2C\u05B8", "\u05E9\u05C1\u05BC\u05B8")]
+    [InlineData("\uFB1D\u05B8", "\u05D9\u05B8\u05B4")]
+    [InlineData("\uFB49\u05B0", "\u05E9\u05BC\u05B0")]
+    public void APresentationFormWithPointsIsTakenApartWhereMarksArePositioned(string typed, string expected)
+    {
+        Assert.Equal(expected, Shape(Font(Gpos("mark")), typed));
+        Assert.Equal(expected, Shape(Font(Gpos("mark")), expected));
+    }
+
+    [Fact]
+    public void APresentationFormStaysWithoutPointsOrWithoutMarkPositioning()
+    {
+        Assert.Equal("\uFB2A", Shape(Font(Gpos("mark")), "\uFB2A"));
+        Assert.Equal("\uFB2C\u05B8", Shape(Font(), "\uFB2C\u05B8"));
+    }
+
     [Fact]
     public void ComposedAndMovedMarksStayInTheirLettersCluster()
     {

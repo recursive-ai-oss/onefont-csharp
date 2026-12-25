@@ -70,7 +70,8 @@ internal static class MarkOrder
                 count = Compose(face, ref letter, run, hebrew, hebrewForms);
             }
 
-            if (count > n)
+            // A presentation form stays apart: its points are looked up one by one, as when they are typed after the plain letter.
+            if (count > n && !(starter && IsHebrewForm(buffer[i - 1].CodePoint)))
             {
                 // The letter did not go back together: keep it as typed.
                 letter = buffer[i - 1];
@@ -107,6 +108,11 @@ internal static class MarkOrder
                 {
                     letter.Cluster = cluster;
                     buffer[i - 1] = letter;
+                }
+
+                if (count > n)
+                {
+                    buffer.Insert(i + n, count - n);
                 }
 
                 for (int k = 0; k < count; k++)
@@ -161,7 +167,7 @@ internal static class MarkOrder
     {
         int count = 0;
         GlyphInfo part = letter;
-        while (count < marks.Length && TryDecompose(part.CodePoint, out int first, out int second))
+        while (count < marks.Length && TryDecomposeLetter(part.CodePoint, out int first, out int second))
         {
             GlyphInfo mark = part;
             if (!Replace(face, ref mark, second) || !Replace(face, ref part, first))
@@ -180,6 +186,76 @@ internal static class MarkOrder
         }
 
         return count;
+    }
+
+    // A composed letter, or a Hebrew presentation form: Unicode never composes those, but their points order with the typed ones.
+    private static bool TryDecomposeLetter(int cp, out int letter, out int mark) =>
+        TryDecompose(cp, out letter, out mark) || (IsHebrewForm(cp) && TryDecomposeOneWay(cp, out letter, out mark) && mark != 0);
+
+    private static bool IsHebrewForm(int cp) => cp is >= 0xFB1D and <= 0xFB4E;
+
+    private static bool TryDecomposeOneWay(int composed, out int first, out int second)
+    {
+        int i = composed < 0x340 ? -1 : NormalizationData.Other.BinarySearch(composed);
+        first = i >= 0 ? NormalizationData.OtherFirst[i] : 0;
+        second = i >= 0 ? NormalizationData.OtherSecond[i] : 0;
+        return i >= 0;
+    }
+
+    // Unicode's longest canonical decomposition has four characters.
+    private const int MaxSpelled = 4;
+
+    /// <summary>
+    /// Writes a character the font lacks as the parts of its canonical decomposition (UAX #15) the font has, taken apart no further
+    /// than it has to be. Returns the number of parts, or 0 when the font cannot show it that way.
+    /// </summary>
+    public static int Spell(FontData face, int cp, Span<int> parts)
+    {
+        Span<int> tail = stackalloc int[MaxSpelled];
+        for (int t = 0; t < MaxSpelled - 1 && (TryDecompose(cp, out int first, out int second) || TryDecomposeOneWay(cp, out first, out second));)
+        {
+            if (second != 0)
+            {
+                if (face.GetGlyphIndex(second) == 0)
+                {
+                    return 0;
+                }
+
+                tail[t++] = second;
+            }
+
+            if (face.GetGlyphIndex(first) != 0)
+            {
+                parts[0] = first;
+                for (int k = 0; k < t; k++)
+                {
+                    parts[1 + k] = tail[t - 1 - k];
+                }
+
+                return 1 + t;
+            }
+
+            cp = first;
+        }
+
+        return 0;
+    }
+
+    public static bool CanSpell(FontData face, int cp) => Spell(face, cp, stackalloc int[MaxSpelled]) > 0;
+
+    /// <summary>Adds the parts of a character the font lacks to the buffer, all in its cluster. Returns false, adding nothing, when it has none.</summary>
+    public static bool AddSpelled(FontData face, GlyphBuffer buffer, int cp, int cluster)
+    {
+        Span<int> parts = stackalloc int[MaxSpelled];
+        int n = Spell(face, cp, parts);
+        for (int k = 0; k < n; k++)
+        {
+            var info = new GlyphInfo { Glyph = face.GetGlyphIndex(parts[k]), Cluster = cluster, CodePoint = parts[k] };
+            SetClass(face, ref info);
+            buffer.Add(info);
+        }
+
+        return n > 0;
     }
 
     private static void SetClass(FontData face, ref GlyphInfo info) =>
