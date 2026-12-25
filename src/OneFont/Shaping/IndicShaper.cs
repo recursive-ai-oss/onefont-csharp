@@ -333,8 +333,13 @@ internal sealed class IndicShaper : ScriptShaper
                 aboveSign[m] = c == CatM && _script == ShapedScript.Telugu
                     && (ipc is IndicPositionalCategory.Top or IndicPositionalCategory.Overstruck || (m > 0 && aboveSign[m - 1] && cps[m - 1] != cp));
 
-                // A Telugu ai length mark with no vowel sign ahead of it stands with its base like the signs below.
-                if (cp == 0x0C56 && !aboveSign[m])
+                // An above-base sign sorts next to the base, so that a sign typed after it does not get between them. A Telugu ai
+                // length mark with no vowel sign ahead of it stands with its base like the signs below.
+                if (aboveSign[m])
+                {
+                    matra[m] = PosAfterMain;
+                }
+                else if (cp == 0x0C56)
                 {
                     matra[m] = PosBeforeSub;
                 }
