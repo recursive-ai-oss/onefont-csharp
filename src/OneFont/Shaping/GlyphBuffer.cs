@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 namespace OneFont.Shaping;
 
 /// <summary>One glyph of a run while it is being shaped.</summary>
@@ -19,6 +20,9 @@ internal struct GlyphInfo
 
     /// <summary>For a mark inside a ligature: the 1-based component it belongs to; 0 otherwise.</summary>
     public byte LigComp;
+
+    /// <summary>For a ligature: how many of its components were not marks (a letter that took in its marks has one); 0 otherwise.</summary>
+    public byte LigComps;
 
     /// <summary>The per-glyph feature bits a script shaper sets (for example the Arabic joining form); a lookup planned with a mask applies only to glyphs sharing a bit.</summary>
     public uint Mask;
@@ -106,11 +110,21 @@ internal sealed class GlyphBuffer
 
     public int Count => _count;
 
+    /// <summary>
+    /// The bits of every code point put in, when whoever filled the buffer gathered them: below U+0300 no character can be a mark
+    /// or a joiner. Negative (all bits) when not gathered.
+    /// </summary>
+    public int CodePointBits { get; set; } = -1;
+
     /// <summary>How many records edits have moved, ever; the engine charges the difference to its work budget.</summary>
     public long Moved { get; private set; }
 
     /// <summary>The record at a logical index. Cheap while a pass edits near it; code that needs the plain array uses <see cref="Info"/>.</summary>
-    public ref GlyphInfo this[int index] => ref _a[index < _gapStart ? index : index + _gapLen];
+    public ref GlyphInfo this[int index]
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ref _a[index < _gapStart ? index : index + _gapLen];
+    }
 
     /// <summary>The records from <paramref name="index"/> (below <see cref="Count"/>) on that lie together: up to the gap or the end.</summary>
     public ReadOnlySpan<GlyphInfo> ContiguousFrom(int index) =>
@@ -176,6 +190,7 @@ internal sealed class GlyphBuffer
 
     private void Clear()
     {
+        CodePointBits = -1;
         _count = 0;
         _gapStart = 0;
         _gapLen = _a.Length;

@@ -61,7 +61,7 @@ internal sealed class IndicShaper : ScriptShaper
         [TagVatu],
         [TagCjct],
         [TagInit],
-        [TagPres, TagAbvs, TagBlws, TagPsts, TagHaln, Tag.Calt, Tag.Clig],
+        [TagPres, TagAbvs, TagBlws, TagPsts, TagHaln, Tag.Calt, Tag.Clig, Tag.Rclt, Tag.Rlig],
     ];
 
     // Reordering classes inside a syllable, in the order the glyphs end up (the document's "reordering classes").
@@ -132,6 +132,10 @@ internal sealed class IndicShaper : ScriptShaper
 
     public override bool KeepsJoiners => true;
 
+    // A font's contextual alternates (rclt) depend on the letters around, not on how the reader joins them: a word-final form
+    // does not appear ahead of a zero width non-joiner inside the word.
+    public override bool LooksThroughJoiners(uint tag) => tag == Tag.Rclt;
+
     public override bool Reorders => true;
 
     public override uint[] ScriptTags(uint script) => [_v2, _v1, Tag.Dflt, Tag.DfltLower, Tag.Latn];
@@ -139,7 +143,7 @@ internal sealed class IndicShaper : ScriptShaper
     public override bool DefaultOn(uint tag) =>
         tag == Tag.Ccmp || tag == Tag.Locl || tag == TagNukt || tag == TagAkhn || tag == TagRphf || tag == TagRkrf || tag == TagPref
         || tag == TagBlwf || tag == TagAbvf || tag == TagHalf || tag == TagPstf || tag == TagVatu || tag == TagCjct || tag == TagInit
-        || tag == TagPres || tag == TagAbvs || tag == TagBlws || tag == TagPsts || tag == TagHaln || tag == Tag.Calt || tag == Tag.Clig
+        || tag == TagPres || tag == TagAbvs || tag == TagBlws || tag == TagPsts || tag == TagHaln || tag == Tag.Calt || tag == Tag.Clig || tag == Tag.Rclt || tag == Tag.Rlig
         || tag == Tag.Kern || tag == TagDist || tag == TagAbvm || tag == TagBlwm || tag == Tag.Mark || tag == Tag.Mkmk || tag == Tag.Curs;
 
     public override uint FeatureMask(uint tag)
@@ -687,6 +691,7 @@ internal sealed class IndicShaper : ScriptShaper
         info[b].Flags |= GlyphFlags.Base;
         bool word = s == 0 || info[s - 1].Cat == CatOther;
         byte lastPos = PosBase;
+        bool unjoined = false; // after a vowel or a placeholder: the last consonant takes no form of the font
         for (int i = s; i < e; i++)
         {
             ref GlyphInfo g = ref info[i];
@@ -746,10 +751,13 @@ internal sealed class IndicShaper : ScriptShaper
                         }
 
                         g.Pos = lastPos;
+                        unjoined = headIdx >= 0
+                            && (info[i - 1].Cat == CatZwnj
+                                || (lastPos == PosPostC && !FormsWithHalant(ctx, info, s, i, StPstf, halant) && !FormsWithHalant(ctx, info, s, i, StPref, halant)));
 
                         // The halant, nukta and joiners ahead of a subjoined or post-base consonant move with it, so that a sign
                         // sorted ahead of that consonant does not come between them.
-                        for (int j = i - 1; j > b && info[j].Cat is CatH or CatN or CatZwj or CatZwnj; j--)
+                        for (int j = i - 1; !unjoined && j > b && info[j].Cat is CatH or CatN or CatZwj or CatZwnj; j--)
                         {
                             info[j].Pos = lastPos;
                         }
@@ -762,6 +770,13 @@ internal sealed class IndicShaper : ScriptShaper
                         g.Pos = lastPos;
                         break;
                     default:
+                        // A sign moved ahead of a consonant that joins nothing before it would leave the font nothing to draw it
+                        // with: after a vowel or a placeholder such a consonant is not the base, so its signs stay as typed.
+                        if (unjoined && g.Cat == CatM && g.Pos > PosBase)
+                        {
+                            g.Pos = PosAfterPost;
+                        }
+
                         if (g.Pos != PosPreM)
                         {
                             lastPos = g.Pos;

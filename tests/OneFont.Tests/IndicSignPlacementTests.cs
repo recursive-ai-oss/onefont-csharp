@@ -25,4 +25,19 @@ public class IndicSignPlacementTests
         IEnumerable<ShapedGlyph> glyphs = TextShaping.ShapeRun(text, face).SelectMany(c => c.Glyphs.ToArray());
         Assert.Equal(expected, glyphs.Select(g => characters[g.GlyphId - 1]));
     }
+
+    // After an independent vowel a consonant that the font joins to nothing is not the base, so a sign typed after it stays there.
+    [Theory]
+    [InlineData(0x0C85, 0x0CCD, 0x0CA8, 0x0CC1)]
+    [InlineData(0x0C05, 0x0C4D, 0x0C28, 0x0C41)]
+    [InlineData(0x0B07, 0x0B4D, 0x0B28, 0x0B41)]
+    [InlineData(0x0987, 0x09CD, 0x09B2, 0x09E2)]
+    public void AfterAVowelASignStaysBehindAConsonantThatJoinsNothing(int vowel, int virama, int consonant, int sign)
+    {
+        int[] characters = [.. new[] { vowel, consonant, virama, sign, 0x25CC }.Order()];
+        FontFace face = FontFace.Load(AatFont.BuildFor(characters, ("GSUB", LayoutFont.Table(false, [], []))));
+        string text = string.Concat(new[] { vowel, virama, consonant, sign }.Select(c => (char)c));
+        IEnumerable<ShapedGlyph> glyphs = TextShaping.ShapeRun(text, face).SelectMany(c => c.Glyphs.ToArray());
+        Assert.Equal([vowel, virama, consonant, sign], glyphs.Select(g => characters[g.GlyphId - 1]));
+    }
 }

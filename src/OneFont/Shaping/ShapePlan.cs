@@ -95,6 +95,9 @@ internal abstract class ScriptShaper
     /// </summary>
     public virtual bool KeepsJoiners => false;
 
+    /// <summary>Whether the lookups of a feature pass over joiners, as if the text had none, in a shaper that otherwise keeps them.</summary>
+    public virtual bool LooksThroughJoiners(uint tag) => false;
+
     /// <summary>
     /// True when a glyph the font's GDEF classes as a mark loses its advance after positioning. The generic and Arabic shapers do;
     /// the syllable shapers (Indic, Universal Shaping Engine) and Thai keep what the font and their own features give a mark.
@@ -260,7 +263,7 @@ internal sealed class ShapePlan
         bool rtlm = false;
         if (face.Gsub is { } gs)
         {
-            var perStage = new SortedDictionary<int, (int, uint)>[stages.Length];
+            var perStage = new SortedDictionary<int, (int, uint, bool)>[stages.Length];
             for (int i = 0; i < perStage.Length; i++)
             {
                 perStage[i] = [];
@@ -275,7 +278,7 @@ internal sealed class ShapePlan
         bool mark = false;
         if (face.Gpos is { } gp)
         {
-            var one = new SortedDictionary<int, (int, uint)>[1] { [] };
+            var one = new SortedDictionary<int, (int, uint, bool)>[1] { [] };
             Collect(gp, scripts, language, shaper, features, rtl, vertical, [], one, out kern, out mark, out _);
             gpos = Flatten(one[0]);
         }
@@ -315,10 +318,10 @@ internal sealed class ShapePlan
     // Feature tables can be shared by any number of feature records, so what a plan reads of them is summed.
     private const int MaxFeatureLookupReads = 1 << 18;
 
-    private static PlannedLookup[] Flatten(SortedDictionary<int, (int Value, uint Mask)> d) => [.. d.Take(MaxLookups).Select(kv => new PlannedLookup(kv.Key, kv.Value.Value, kv.Value.Mask))];
+    private static PlannedLookup[] Flatten(SortedDictionary<int, (int Value, uint Mask, bool Through)> d) => [.. d.Take(MaxLookups).Select(kv => new PlannedLookup(kv.Key, kv.Value.Value, kv.Value.Mask, kv.Value.Through))];
 
     // Walks the feature list of the selected language system and files each enabled feature's lookups under its stage.
-    private static void Collect(LayoutTable table, uint[] scripts, uint language, ScriptShaper shaper, FeatureSet user, bool rtl, bool vertical, uint[][] stages, SortedDictionary<int, (int Value, uint Mask)>[] into, out bool kern, out bool mark, out bool rtlm)
+    private static void Collect(LayoutTable table, uint[] scripts, uint language, ScriptShaper shaper, FeatureSet user, bool rtl, bool vertical, uint[][] stages, SortedDictionary<int, (int Value, uint Mask, bool Through)>[] into, out bool kern, out bool mark, out bool rtlm)
     {
         kern = false;
         mark = false;
@@ -385,12 +388,13 @@ internal sealed class ShapePlan
                 found.Clear();
                 table.AddFeatureLookups(fi, value, found, ref reads);
                 uint mask = shaper.FeatureMask(tag);
+                bool through = shaper.LooksThroughJoiners(tag);
                 foreach (KeyValuePair<int, int> kv in found)
                 {
                     // A lookup two features ask for applies to the glyphs of either; one without a mask applies to all.
-                    into[stage][kv.Key] = into[stage].TryGetValue(kv.Key, out (int Value, uint Mask) old)
-                        ? (Math.Max(old.Value, kv.Value), old.Mask == 0 || mask == 0 ? 0 : old.Mask | mask)
-                        : (kv.Value, mask);
+                    into[stage][kv.Key] = into[stage].TryGetValue(kv.Key, out (int Value, uint Mask, bool Through) old)
+                        ? (Math.Max(old.Value, kv.Value), old.Mask == 0 || mask == 0 ? 0 : old.Mask | mask, old.Through && through)
+                        : (kv.Value, mask, through);
                 }
 
                 kern |= tag == Tag.Kern;

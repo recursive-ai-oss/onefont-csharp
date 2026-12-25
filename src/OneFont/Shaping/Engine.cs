@@ -34,6 +34,10 @@ internal sealed partial class Engine
     private bool _rtl;
     private uint _mask;
     private int _flags;
+
+    // The lookup's flags, and above them what else makes a match look past the next glyph: zero means it is the next one.
+    private int _walk;
+    private const int WalkSyllable = 1 << 16, WalkJoiners = 1 << 17;
     private int _markSet;
     private int _value;
     private int _depth;
@@ -83,6 +87,7 @@ internal sealed partial class Engine
         _rtl = rtl;
         _mask = 0;
         _flags = 0;
+        _walk = 0;
         _markSet = 0;
         _value = 0;
         _depth = 0;
@@ -155,7 +160,10 @@ internal sealed partial class Engine
     public void Run(PlannedLookup[] lookups)
     {
         // Positioning looks through a joiner: it is there for substitution, and takes no room. Most runs have none, and pay nothing.
-        _seeThrough = _gpos && HasJoiner();
+        _seeThrough = _gpos && (uint)_buf.CodePointBits >= 0x34F && HasJoiner();
+        bool runSeesThrough = _seeThrough;
+        int around = (WithinSyllable ? WalkSyllable : 0) | (_seeThrough ? WalkJoiners : 0);
+        bool keep = KeepJoiners;
 
         // A table with very many lookups costs that much at every glyph, so its count widens the run's budget (up to 2,048 a glyph).
         _maxOps = Math.Min(_maxOps + ((long)Math.Min(lookups.Length, 2048) * _buf.Count), _ceiling);
@@ -194,6 +202,14 @@ internal sealed partial class Engine
             _value = pl.Value;
             _mask = pl.Mask;
             _flags = lk.Flags;
+            _walk = _flags | around;
+            _seeThrough = runSeesThrough;
+            KeepJoiners = keep;
+            if (pl.ThroughJoiners && HasJoiner())
+            {
+                (_seeThrough, KeepJoiners, _walk) = (true, false, _walk | WalkJoiners);
+            }
+
             _markSet = lk.MarkSet;
             _depth = 0;
             try
@@ -222,6 +238,8 @@ internal sealed partial class Engine
                 spent.GsubVisits += _visits - startVisits;
             }
         }
+
+        KeepJoiners = keep;
     }
 
     private void RunLookup(Lookup lk)
@@ -287,7 +305,7 @@ internal sealed partial class Engine
     private int PassOverStretch(Lookup lk, int i)
     {
         ReadOnlySpan<GlyphInfo> glyphs = _buf.ContiguousFrom(i);
-        bool everyGlyphCounts = _flags == 0 && _mask == 0 && !_seeThrough;
+        bool everyGlyphCounts = (_walk & ~WalkSyllable) == 0 && _mask == 0;
         // A damaged subtable can leave the sum past the limit without ending the run: the next glyph that counts ends it, as when
         // charged one at a time.
         long room = Math.Max(0, _maxOps - _ops) / lk.Count;
@@ -416,10 +434,15 @@ internal sealed partial class Engine
 
     // ---- Glyph skipping (lookup flags, OpenType "LookupFlag") ----
 
-    private bool Skip(int i)
+    // Most lookups ignore nothing and most runs hold no joiner: the test for that is inlined.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool Skip(int i) => (_walk & ~WalkSyllable) != 0 && SkipIgnored(i);
+
+    private bool SkipIgnored(int i)
     {
         int f = _flags;
-        if (_seeThrough && _buf[i].CodePoint is 0x200C or 0x200D or 0x34F)
+        ref GlyphInfo g = ref _buf[i];
+        if (_seeThrough && IsJoiner(g.CodePoint))
         {
             return true;
         }
@@ -429,7 +452,6 @@ internal sealed partial class Engine
             return false;
         }
 
-        ref GlyphInfo g = ref _buf[i];
         if (KeepJoiners && g.CodePoint is 0x200C or 0x200D)
         {
             return false;
@@ -470,7 +492,7 @@ internal sealed partial class Engine
 
     // A lookup without flags ignores nothing, so the neighbor is the next glyph: kept small so that it is inlined.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int NextUnskipped(int i) => _flags == 0 && !WithinSyllable && !_seeThrough ? i + 1 : NextPastIgnored(i);
+    private int NextUnskipped(int i) => _walk == 0 ? i + 1 : NextPastIgnored(i);
 
     private int NextPastIgnored(int i)
     {
@@ -490,7 +512,7 @@ internal sealed partial class Engine
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int PrevUnskipped(int i) => _flags == 0 && !WithinSyllable && !_seeThrough ? i - 1 : PrevPastIgnored(i);
+    private int PrevUnskipped(int i) => _walk == 0 ? i - 1 : PrevPastIgnored(i);
 
     private int PrevPastIgnored(int i)
     {
@@ -549,19 +571,29 @@ internal sealed partial class Engine
 
     private bool HasJoiner()
     {
-        for (int i = 0; i < _buf.Count; i++)
+        for (int i = 0; i < _buf.Count;)
         {
-            if (_buf[i].CodePoint is 0x200C or 0x200D or 0x34F)
+            ReadOnlySpan<GlyphInfo> glyphs = _buf.ContiguousFrom(i);
+            foreach (ref readonly GlyphInfo g in glyphs)
             {
-                return true;
+                if (IsJoiner(g.CodePoint))
+                {
+                    return true;
+                }
             }
+
+            i += glyphs.Length;
         }
 
         return false;
     }
 
+    // U+034F, U+200C or U+200D. Letters of the scripts below U+034F are settled by the first comparison.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsJoiner(int cp) => cp >= 0x34F && (cp == 0x34F || (uint)(cp - 0x200C) <= 1);
+
     // Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt).
-    private static bool IsDefaultIgnorable(int cp) =>
+    internal static bool IsDefaultIgnorable(int cp) =>
         cp is 0xAD or 0x34F or 0x61C or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F)
             or (>= 0x200B and <= 0x200F) or (>= 0x202A and <= 0x202E) or (>= 0x2060 and <= 0x206F) or 0x3164 or (>= 0xFE00 and <= 0xFE0F)
             or 0xFEFF or 0xFFA0 or (>= 0xFFF0 and <= 0xFFF8) or (>= 0x1BCA0 and <= 0x1BCA3) or (>= 0x1D173 and <= 0x1D17A)
@@ -934,6 +966,7 @@ internal sealed partial class Engine
         int savedFlags = _flags, savedSet = _markSet;
         _depth++;
         _flags = lk.Flags;
+        _walk = (_walk & ~0xFFFF) | _flags;
         _markSet = lk.MarkSet;
         try
         {
@@ -943,6 +976,7 @@ internal sealed partial class Engine
         {
             _depth--;
             _flags = savedFlags;
+            _walk = (_walk & ~0xFFFF) | savedFlags;
             _markSet = savedSet;
         }
     }

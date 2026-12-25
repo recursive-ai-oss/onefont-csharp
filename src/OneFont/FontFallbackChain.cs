@@ -39,7 +39,8 @@ public sealed class FontFallbackChain
 
     /// <summary>
     /// Gets the index of the first face with a glyph for a character. When none has one, the first face that can show it as the parts
-    /// of its canonical decomposition (an accented letter as letter and accent), and 0 when none can.
+    /// of its canonical decomposition (an accented letter as letter and accent). Failing that, for a space or a non-breaking hyphen, the
+    /// first face with a space or hyphen to show it with; and 0 when none can.
     /// </summary>
     /// <param name="codePoint">The Unicode scalar value.</param>
     /// <returns>The face index.</returns>
@@ -57,6 +58,15 @@ public sealed class FontFallbackChain
         for (int k = 0; k < _faces.Length; k++)
         {
             if (_faces[k].Data.Aat is null && MarkOrder.CanSpell(_faces[k].Data, codePoint))
+            {
+                return k;
+            }
+        }
+
+        // A space or a hyphen that no face has is shown with a space or hyphen glyph.
+        for (int k = 0; k < _faces.Length; k++)
+        {
+            if (StandIn.Glyph(_faces[k].Data, codePoint) != 0)
             {
                 return k;
             }

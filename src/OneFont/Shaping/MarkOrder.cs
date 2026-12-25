@@ -24,10 +24,13 @@ internal static class MarkOrder
     /// </summary>
     public static void Apply(FontData face, GlyphBuffer buffer, bool hebrewForms)
     {
-        // Most runs have no mark at all: find the first before paying for the working space below.
-        for (int i = 0; i < buffer.Count; i++)
+        // Most runs have no mark at all: find the first before paying for the working space below. U+0300 is the first combining
+        // mark, so Latin text is settled by the comparison alone.
+        ReadOnlySpan<GlyphInfo> glyphs = buffer.Info.AsSpan(0, buffer.Count);
+        for (int i = 0; i < glyphs.Length; i++)
         {
-            if (CombiningClass(buffer[i].CodePoint) != 0)
+            int cp = glyphs[i].CodePoint;
+            if (cp >= 0x300 && CombiningClass(cp) != 0)
             {
                 ApplyFrom(face, buffer, i, hebrewForms);
                 return;
@@ -224,6 +227,12 @@ internal static class MarkOrder
     /// </summary>
     public static int Spell(FontData face, int cp, Span<int> parts)
     {
+        // Most of what a font lacks is in blocks where nothing decomposes: ideographs, variation selectors, emoji.
+        if (cp is (>= 0x3100 and < 0xF900) or (> 0xFB4E and < 0x10000) or (>= 0x1D200 and < 0x2F800) or >= 0x2FA20)
+        {
+            return 0;
+        }
+
         Span<int> tail = stackalloc int[MaxSpelled];
         for (int t = 0; t < MaxSpelled - 1 && (TryDecompose(cp, out int first, out int second) || TryDecomposeOneWay(cp, out first, out second));)
         {
@@ -296,8 +305,8 @@ internal static class MarkOrder
 
     private static int SearchClass(int cp)
     {
-        // Ideographs, Hangul syllables and the emoji planes have no combining marks.
-        if (cp is (>= 0x3400 and <= 0x9FFF) or (>= 0xAC00 and <= 0xD7AF) or >= 0x1F000)
+        // Ideographs, Hangul syllables, variation selectors and the emoji planes have no combining marks.
+        if (cp is (>= 0x3400 and <= 0x9FFF) or (>= 0xAC00 and <= 0xD7AF) or (>= 0xFE00 and <= 0xFE0F) or >= 0x1F000)
         {
             return 0;
         }
@@ -307,8 +316,41 @@ internal static class MarkOrder
         return i >= 0 && cp <= NormalizationData.ClassLast[i] ? NormalizationData.ClassValue[i] : 0;
     }
 
+    // What the composition tables say of U+0000 to U+30FF, so that the many letters and marks they say nothing of (Hebrew points, most
+    // Arabic vowel signs) are settled without a search.
+    private const byte HasParts = 1, StartsPair = 2, EndsPair = 4;
+
+    private static readonly byte[] PairRoles = BuildPairRoles();
+
+    private static byte[] BuildPairRoles()
+    {
+        var roles = new byte[DirectLimit];
+        void Mark(ReadOnlySpan<int> characters, byte role)
+        {
+            foreach (int cp in characters)
+            {
+                if (cp < DirectLimit)
+                {
+                    roles[cp] |= role;
+                }
+            }
+        }
+
+        Mark(NormalizationData.Composite, HasParts);
+        Mark(NormalizationData.PairFirst, StartsPair);
+        Mark(NormalizationData.PairSecond, EndsPair);
+        return roles;
+    }
+
+    private static bool Lacks(int cp, byte role) => (uint)cp < DirectLimit && (PairRoles[cp] & role) == 0;
+
     private static int Composite(int letter, int mark)
     {
+        if (Lacks(mark, EndsPair) || Lacks(letter, StartsPair))
+        {
+            return 0;
+        }
+
         ReadOnlySpan<int> first = NormalizationData.PairFirst;
         ReadOnlySpan<int> second = NormalizationData.PairSecond;
         int lo = 0;
@@ -337,7 +379,7 @@ internal static class MarkOrder
 
     private static bool TryDecompose(int composed, out int letter, out int mark)
     {
-        int i = composed < 0xC0 ? -1 : NormalizationData.Composite.BinarySearch(composed);
+        int i = Lacks(composed, HasParts) ? -1 : NormalizationData.Composite.BinarySearch(composed);
         letter = i >= 0 ? NormalizationData.CompositeFirst[i] : 0;
         mark = i >= 0 ? NormalizationData.CompositeSecond[i] : 0;
         return i >= 0;

@@ -105,9 +105,11 @@ internal static class TextShaper
                 OtFace layout = face.Layout;
                 bool classes = layout.Gdef is { HasGlyphClasses: true };
                 bool spells = face.Aat is null && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance);
+                int bits = 0;
                 for (int k = start; k < end; k++)
                 {
                     int cp = codePoints[k];
+                    bits |= cp;
                     int glyph = face.GetGlyphIndex(cp);
                     if (glyph == 0 && spells && MarkOrder.AddSpelled(face, buffer, cp, clusters[k]))
                     {
@@ -116,6 +118,12 @@ internal static class TextShaper
 
                     byte cls = classes ? (byte)layout.Gdef!.GlyphClass(glyph) : (Scripts.IsMark(cp) ? (byte)Gdef.ClassMark : (byte)Gdef.ClassBase);
                     buffer.Add(new GlyphInfo { Glyph = glyph, Cluster = clusters[k], CodePoint = cp, Class = cls });
+                }
+
+                // A character spelled with its parts brings marks of its own: then nothing is known.
+                if (buffer.Count == end - start)
+                {
+                    buffer.CodePointBits = bits;
                 }
 
                 if (face.Aat is not null)
@@ -237,7 +245,7 @@ internal static class TextShaper
         }
 
         // The shapers that keep the text's order take letters and marks in the form fonts expect them; the others have their own rules.
-        if (aat is null && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance))
+        if (aat is null && (uint)buffer.CodePointBits >= 0x300 && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance))
         {
             MarkOrder.Apply(face, buffer, hebrewForms: script == Tag.Hebr && !plan.HasGposMark);
         }
@@ -317,12 +325,18 @@ internal static class TextShaper
             }
 
             // A joiner takes no room, so a mark placed past it does not count its width.
-            buffer.Pos[i].XAdvance = buffer[i].CodePoint is 0x200C or 0x200D or 0x34F && IsOwnGlyph(face, in buffer[i]) ? 0 : face.GetAdvance(buffer[i].Glyph);
+            ref GlyphInfo info = ref buffer[i];
+            buffer.Pos[i].XAdvance = Engine.IsJoiner(info.CodePoint) && IsOwnGlyph(face, in info) ? 0 : face.GetAdvance(info.Glyph);
             if (vertical)
             {
                 // The pen moves down the column by the glyph's advance height (positive here, negated on output); vkrn and other
                 // GPOS value records add their YAdvance to it (OpenType GPOS ValueRecord: advance height adjustment for vertical layout).
-                buffer.Pos[i].YAdvance = face.GetVerticalAdvance(buffer[i].Glyph);
+                buffer.Pos[i].YAdvance = face.GetVerticalAdvance(info.Glyph);
+            }
+
+            if (info.Glyph == 0)
+            {
+                ShowByStandIn(face, buffer, i, vertical);
             }
         }
 
@@ -349,6 +363,11 @@ internal static class TextShaper
             }
         }
 
+        // A font with no GPOS table says nothing about where its marks go: they are placed by the glyphs' boxes.
+        bool placedByBox = aat is null && layout.Gpos is null && !vertical && face.HasOutlines && (uint)buffer.CodePointBits >= 0x300
+            && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance)
+            && FallbackMarks.Place(face, buffer, rtl);
+
         if (vertical)
         {
             // Each glyph is drawn from the vertical origin of its cell, which sits at the pen: its own origin lies left of and below that
@@ -364,7 +383,7 @@ internal static class TextShaper
             }
         }
 
-        if (positioned)
+        if (positioned || placedByBox)
         {
             Engine.ResolveAttachments(buffer, vertical);
         }
@@ -412,6 +431,29 @@ internal static class TextShaper
                 YOffset = pos.YOffset,
                 YAdvance = vertical ? -pos.YAdvance : 0,
             });
+        }
+    }
+
+    // Before GPOS, so that the font's positioning sees the glyph that is drawn.
+    private static void ShowByStandIn(FontData face, GlyphBuffer buffer, int i, bool vertical)
+    {
+        ref GlyphInfo info = ref buffer[i];
+        int glyph = StandIn.Glyph(face, info.CodePoint);
+        if (glyph == 0)
+        {
+            return;
+        }
+
+        info.Glyph = glyph;
+        info.Class = face.Layout.Gdef is { HasGlyphClasses: true } gdef ? (byte)gdef.GlyphClass(glyph) : (byte)Gdef.ClassBase;
+        int advance = StandIn.Advance(face, info.CodePoint, glyph, vertical);
+        if (vertical)
+        {
+            buffer.Pos[i].YAdvance = advance;
+        }
+        else
+        {
+            buffer.Pos[i].XAdvance = advance;
         }
     }
 
