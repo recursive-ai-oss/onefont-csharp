@@ -493,13 +493,67 @@ internal sealed partial class Engine
         return j;
     }
 
-    // The closest glyph before i that is neither a mark nor ignored by the lookup, or -1.
+    // Attachment (GPOS lookup types 4 to 6). A mark belongs to the letter before it, so the ignore flags of a lookup do not lead
+    // the search for what it attaches to past a letter: fonts set IgnoreBaseGlyphs or IgnoreLigatures on mark lookups to say what
+    // may stand in a matched sequence, and a mark must not land on the letter or mark of an earlier one. The search passes only
+    // marks that the mark filtering set or attachment type leaves out, and default ignorable characters the flags would skip.
+    private bool SkipBeforeMark(int i)
+    {
+        ref GlyphInfo g = ref _buf[i];
+        if (g.Class != Gdef.ClassMark)
+        {
+            return IsDefaultIgnorable(g.CodePoint) && Skip(i);
+        }
+
+        if ((_flags & 0x10) != 0 && _gdef is not null)
+        {
+            _visits += MarkFilterVisits;
+            return !_gdef.InMarkSet(_markSet, g.Glyph);
+        }
+
+        if ((_flags & 0xFF00) != 0)
+        {
+            _visits += MarkFilterVisits;
+            return _gdef is null || _gdef.MarkAttachClass(g.Glyph) != (_flags >> 8);
+        }
+
+        return false;
+    }
+
+    // Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt).
+    private static bool IsDefaultIgnorable(int cp) =>
+        cp is 0xAD or 0x34F or 0x61C or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F)
+            or (>= 0x200B and <= 0x200F) or (>= 0x202A and <= 0x202E) or (>= 0x2060 and <= 0x206F) or 0x3164 or (>= 0xFE00 and <= 0xFE0F)
+            or 0xFEFF or 0xFFA0 or (>= 0xFFF0 and <= 0xFFF8) or (>= 0x1BCA0 and <= 0x1BCA3) or (>= 0x1D173 and <= 0x1D17A)
+            or (>= 0xE0000 and <= 0xE0FFF);
+
+    // The mark that mark-to-mark attaches glyph i to, or -1 when a letter comes first: the second glyph of the lookup is a mark.
+    private int PrecedingMark(int i)
+    {
+        int j = i - 1;
+        if (_flags != 0)
+        {
+            while (j >= 0 && SkipBeforeMark(j))
+            {
+                j--;
+            }
+
+            if (i - j > 4)
+            {
+                Charge((i - j - 1) >> 2);
+            }
+        }
+
+        return j >= 0 && _buf[j].Class == Gdef.ClassMark ? j : -1;
+    }
+
+    // The closest glyph before i that is not a mark, or -1.
     private int PrecedingBase(int i)
     {
         bool known = _baseFrom >= 0 && _baseFrom <= i && _baseFlags == _flags && _baseSet == _markSet;
         int floor = known ? _baseFrom : 0;
         int j = i - 1;
-        while (j >= floor && (_buf[j].Class == Gdef.ClassMark || Skip(j)))
+        while (j >= floor && (_buf[j].Class == Gdef.ClassMark || SkipBeforeMark(j)))
         {
             j--;
         }

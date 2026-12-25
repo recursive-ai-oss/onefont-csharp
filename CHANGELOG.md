@@ -12,6 +12,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Positioning in Apple's fonts.** On a face with `morx`: the `kerx` table (formats 0, 1, 2, 4 and 6, with `ankr`), which takes the place of `GPOS`, and Apple's version 1.0 `kern` table (formats 0 to 3). Marks and kerning lie where macOS puts them.
 - **Arabic and Hebrew marks on a face with `morx`** are prepared as macOS does it: hamza and madda composed, shadda ahead of the vowels, Hebrew points in Apple's order and, in fonts that cannot position them, composed into presentation forms.
 
+### Fixed
+
+- A mark no longer attaches to a letter or mark further back when the font's mark lookup ignores base glyphs or ligatures. In Android's Noto Sans Thai every upper vowel and tone mark of a run could pile up on its first letter.
+
 ### Changed
 
 - A face with a `morx` table is shaped through it even when it also has `GSUB`, as macOS does, and its text is not reordered first. Fonts without `morx` shape as before.

@@ -373,7 +373,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        // The base is the closest preceding glyph that is not a mark (and not excluded by the lookup flags).
+        // The base is the closest preceding glyph that is not a mark, whatever the lookup ignores.
         int j = PrecedingBase(i);
 
         if (j < 0)
@@ -519,7 +519,7 @@ internal sealed partial class Engine
             return false;
         }
 
-        int j = PrevUnskipped(i);
+        int j = PrecedingMark(i);
         if (j < 0)
         {
             return false;
