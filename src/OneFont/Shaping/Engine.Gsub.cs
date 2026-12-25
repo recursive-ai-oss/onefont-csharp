@@ -327,9 +327,11 @@ internal sealed partial class Engine
     {
         int first = mp[0];
         bool allMarks = true;
+        int letters = 0;
         for (int c = 0; c < comps; c++)
         {
             allMarks &= _buf[mp[c]].Class == Gdef.ClassMark;
+            letters += _buf[mp[c]].Class == Gdef.ClassMark || MarkOrder.CombiningClass(_buf[mp[c]].CodePoint) != 0 ? 0 : 1;
         }
 
         if (comps > 1)
@@ -358,6 +360,7 @@ internal sealed partial class Engine
 
             _buf[first].LigId = id;
             _buf[first].LigComp = 0;
+            _buf[first].LigComps = (byte)Math.Min(letters, 255);
         }
 
         byte flags = 0;

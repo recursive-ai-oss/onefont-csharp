@@ -114,6 +114,19 @@ internal sealed class TrueTypeGlyphs
         return true;
     }
 
+    /// <summary>The bounding box the glyph's header declares. False for a glyph with no outline data.</summary>
+    public bool TryGetHeaderBox(int glyphId, out (int XMin, int YMin, int XMax, int YMax) box)
+    {
+        box = default;
+        if (!TryGetData(glyphId, out ReadOnlySpan<byte> data) || data.Length < 10)
+        {
+            return false;
+        }
+
+        box = (Be.I16(data, 2), Be.I16(data, 4), Be.I16(data, 6), Be.I16(data, 8));
+        return true;
+    }
+
     private bool TryGetData(int glyphId, out ReadOnlySpan<byte> data)
     {
         data = default;

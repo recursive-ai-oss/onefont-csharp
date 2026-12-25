@@ -554,6 +554,62 @@ internal sealed class FontData
         return top;
     }
 
+    private System.Collections.Concurrent.ConcurrentDictionary<int, (int XMin, int YMin, int XMax, int YMax)>? _controlBoxes;
+
+    /// <summary>
+    /// A glyph's box in whole font units (all zero for a glyph that draws nothing), for placing marks in a font with no positioning.
+    /// A TrueType glyph's is the one its header declares, set at the left side bearing; a CFF or varied glyph's is its control box,
+    /// worked out once per glyph and within the shaping budget. False when the font has no outlines, or the budget is spent.
+    /// </summary>
+    public bool TryGetControlBox(int glyph, out (int XMin, int YMin, int XMax, int YMax) box)
+    {
+        box = default;
+        if (_cff is null && _glyf is null)
+        {
+            return false;
+        }
+
+        if ((uint)glyph >= (uint)NumGlyphs)
+        {
+            return true;
+        }
+
+        if (_cff is null && !Coordinates.AsSpan().ContainsAnyExcept(0))
+        {
+            if (_glyf!.TryGetHeaderBox(glyph, out box))
+            {
+                int lsb = BaseLeftSideBearing(glyph);
+                box = (lsb, box.YMin, lsb + box.XMax - box.XMin, box.YMax);
+            }
+
+            return true;
+        }
+
+        var boxes = _controlBoxes ?? Interlocked.CompareExchange(ref _controlBoxes, new(), null) ?? _controlBoxes;
+        if (boxes.TryGetValue(glyph, out box))
+        {
+            return true;
+        }
+
+        if (!_shapingWork.HasRoom)
+        {
+            return false;
+        }
+
+        GlyphOutline outline = OutlineOrEmpty(glyph, _shapingWork);
+        if (!outline.IsEmpty)
+        {
+            var b = outline.ControlBox();
+            box = (Units(b.MinX), Units(b.MinY), Units(b.MaxX), Units(b.MaxY));
+        }
+
+        boxes[glyph] = box;
+        return true;
+
+        // Far past any real glyph, and small enough that sums of boxes cannot overflow.
+        static int Units(float v) => ItemVariationStore.RoundHalfUp(Math.Clamp(v, -1_000_000f, 1_000_000f));
+    }
+
     /// <summary>Left side bearing in font units.</summary>
     public int GetLeftSideBearing(int glyph)
     {

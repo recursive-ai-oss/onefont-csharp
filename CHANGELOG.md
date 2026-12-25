@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Fonts with no `GPOS` table, such as Hack: accents and vowel points are now placed over, under or beside their letter from the glyphs' boxes, instead of staying where the font drew them.
 - Spaces and the non-breaking hyphen that a font lacks (U+00A0, U+2000 to U+200A, U+202F, U+205F, U+3000, U+2011) are shown with its space or hyphen glyph at their own widths, not as a missing-glyph box; a fallback chain does the same when no face has them.
 - Pointed Hebrew typed in the usual order: the points now reach the font in the order it expects, whatever order they were typed in. In fonts such as Liberation Serif the shin dot landed on the wrong arm, so shin read as sin. Fonts that cannot position marks show letters with points as the composed forms they have.
 - Myanmar: a kinzi was drawn as stacked letters in fonts such as Noto Sans Myanmar, and a dot below could stay apart from the medial it belongs with. The syllable is now reordered before the font's features apply, and the features that build a syllable stay inside it, so that the consonant after a kinzi (as in မင်္ဂလာ) is not stacked under it.

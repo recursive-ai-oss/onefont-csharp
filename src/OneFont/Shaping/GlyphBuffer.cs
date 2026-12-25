@@ -20,6 +20,9 @@ internal struct GlyphInfo
     /// <summary>For a mark inside a ligature: the 1-based component it belongs to; 0 otherwise.</summary>
     public byte LigComp;
 
+    /// <summary>For a ligature: how many of its components were not marks (a letter that took in its marks has one); 0 otherwise.</summary>
+    public byte LigComps;
+
     /// <summary>The per-glyph feature bits a script shaper sets (for example the Arabic joining form); a lookup planned with a mask applies only to glyphs sharing a bit.</summary>
     public uint Mask;
 

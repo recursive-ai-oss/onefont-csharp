@@ -354,6 +354,11 @@ internal static class TextShaper
             }
         }
 
+        // A font with no GPOS table says nothing about where its marks go: they are placed by the glyphs' boxes.
+        bool placedByBox = aat is null && layout.Gpos is null && !vertical
+            && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance)
+            && FallbackMarks.Place(face, buffer, rtl);
+
         if (vertical)
         {
             // Each glyph is drawn from the vertical origin of its cell, which sits at the pen: its own origin lies left of and below that
@@ -369,7 +374,7 @@ internal static class TextShaper
             }
         }
 
-        if (positioned)
+        if (positioned || placedByBox)
         {
             Engine.ResolveAttachments(buffer, vertical);
         }
