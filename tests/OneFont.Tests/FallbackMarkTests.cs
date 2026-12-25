@@ -59,6 +59,29 @@ public class FallbackMarkTests
     }
 
     [Theory]
+    [InlineData("a\u00AD\u0301")]
+    [InlineData("a\u200B\u0301")]
+    [InlineData("a\u2060\u0301")]
+    [InlineData("a\uFE0F\u0301")]
+    public void AnInvisibleCharacterIsNotTheLetterOfAMark(string text)
+    {
+        ShapedGlyph[] glyphs = [.. TextShaping.ShapeRun(text, Font()).SelectMany(c => c.Glyphs.ToArray())];
+        int pen = glyphs[..^1].Sum(g => g.XAdvance);
+        Assert.Equal((-150 + 600, 12), (pen + glyphs[^1].XOffset, glyphs[^1].YOffset));
+    }
+
+    [Fact]
+    public void ATallStackOfMarksStaysAboveItsLetter()
+    {
+        var fb = new FontBuilder(1000) { FamilyName = "Tall", StyleName = "Regular" };
+        fb.Map(0x61, fb.AddGlyph(Box(0, 0, 100, 450), 600));
+        fb.Map(0x301, fb.AddGlyph(Box(0, -16000, 100, 16000), 0));
+        FontFace face = FontFace.Load(fb.Build());
+        ShapedGlyph[] glyphs = [.. TextShaping.ShapeRun("a" + new string('\u0301', 70_000), face).SelectMany(c => c.Glyphs.ToArray())];
+        Assert.All(glyphs.Skip(1), g => Assert.True(g.YOffset > 0));
+    }
+
+    [Theory]
     [InlineData("\u05D1\u05B8", 450, -712)]
     [InlineData("\u05D1\u05C1", 650, 12)] // shin dot: to the right
     [InlineData("\u05D1\u05C2", 250, 12)] // sin dot: to the left

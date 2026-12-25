@@ -606,7 +606,7 @@ internal sealed class FontData
         boxes[glyph] = box;
         return true;
 
-        // Far past any real glyph, and small enough that sums of boxes cannot overflow.
+        // Far past any real glyph, and small enough that the sum of a few boxes cannot overflow; mark placement bounds its stacks.
         static int Units(float v) => ItemVariationStore.RoundHalfUp(Math.Clamp(v, -1_000_000f, 1_000_000f));
     }
 

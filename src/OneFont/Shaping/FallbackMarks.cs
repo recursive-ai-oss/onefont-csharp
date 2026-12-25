@@ -9,6 +9,10 @@ namespace OneFont.Shaping;
 /// </summary>
 internal static class FallbackMarks
 {
+    // How far above or below the baseline a stack of marks can grow: far past any line of text, and far enough inside int that
+    // adding a box to it cannot overflow.
+    private const int Reach = 1 << 28;
+
     /// <summary>Attaches the marks of a run to their letters. Returns whether it attached any.</summary>
     public static bool Place(FontData face, GlyphBuffer buffer, bool rtl)
     {
@@ -25,8 +29,12 @@ internal static class FallbackMarks
             int combiningClass = MarkOrder.CombiningClass(g.CodePoint);
             if (g.Class != Gdef.ClassMark && combiningClass == 0)
             {
-                // A joiner between a letter and its mark is not a letter of its own.
-                if (g.CodePoint is not (0x200C or 0x200D or 0x34F))
+                // A character that draws nothing (a joiner, a soft hyphen, a variation selector) between a letter and its mark is
+                // not a letter of its own. The Hangul fillers and the shorthand format controls count as letters, as in the
+                // reference shaper's output.
+                int cp = g.CodePoint;
+                if (cp is not (0x200C or 0x200D or 0x34F)
+                    && (letter < 0 || !Engine.IsDefaultIgnorable(cp) || cp is 0x115F or 0x1160 or 0x3164 or 0xFFA0 or (>= 0x1BCA0 and <= 0x1BCA3)))
                 {
                     letter = i;
                     kind = -1;
@@ -71,13 +79,13 @@ internal static class FallbackMarks
                 // A mark drawn higher than it has to be comes down only half the way.
                 y = top + (place is 214 or 216 ? 0 : gap) - mark.YMin;
                 y = y < 0 ? y >> 1 : y;
-                top = y + mark.YMax;
+                top = Math.Clamp(y + mark.YMax, -Reach, Reach);
             }
             else if (place is 202 or 218 or 220 or 222 or 233)
             {
                 // A mark already below where it would go stays there.
                 y = Math.Min(0, bottom - (place == 202 ? 0 : gap) - mark.YMax);
-                bottom = y + mark.YMin;
+                bottom = Math.Clamp(y + mark.YMin, -Reach, Reach);
             }
 
             ref GlyphPos p = ref buffer.Pos[i];
