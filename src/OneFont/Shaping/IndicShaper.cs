@@ -809,7 +809,7 @@ internal sealed class IndicShaper : ScriptShaper
                 int e = SyllableSupport.SyllableEnd(buffer, s);
                 if (e - s > 1 && e - s <= SyllableSupport.MaxReordered && info[s].Cat != CatOther)
                 {
-                    FinalReorder(buffer, s, e);
+                    FinalReorder(buffer, s, e, ctx.Face);
                 }
 
                 s = e;
@@ -851,7 +851,7 @@ internal sealed class IndicShaper : ScriptShaper
         return -1;
     }
 
-    private void FinalReorder(GlyphBuffer buffer, int s, int e)
+    private void FinalReorder(GlyphBuffer buffer, int s, int e, FontData face)
     {
         GlyphInfo[] info = buffer.Info;
         int b = FindBase(info, s, e);
@@ -922,6 +922,21 @@ internal sealed class IndicShaper : ScriptShaper
                 {
                     t = i;
                     break;
+                }
+            }
+
+            // Microsoft's Indic documents, reph reordering: unless the reph goes after the post-base forms, a halant that still shows
+            // between the first consonant and the base takes it, with a joiner that follows.
+            if (_rephClass != PosAfterPost)
+            {
+                for (int i = s + 1; i < b; i++)
+                {
+                    if (info[i].Cat == CatH && (info[i].Flags & (GlyphFlags.Pref | GlyphFlags.Base)) == 0
+                        && info[i].Glyph == face.GetGlyphIndex(info[i].CodePoint))
+                    {
+                        t = i + 1 < b && IsJoiner(info[i + 1].Cat) ? i + 2 : i + 1;
+                        break;
+                    }
                 }
             }
 
