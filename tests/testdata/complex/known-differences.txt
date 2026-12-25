@@ -20,9 +20,6 @@ devanagari	0940	broken-cluster
 devanagari	094D	broken-cluster
 gujarati	00A0 0ABF	broken-cluster
 gujarati	0A82	broken-cluster
-gujarati	0A95 0AC1	below-mark-offset
-gujarati	0A95 0AC2	below-mark-offset
-gujarati	0A95 0AC3	below-mark-offset
 gujarati	0A95 0ACD 200D 0AB7	joiner-kerning
 gujarati	0ABC	broken-cluster
 gujarati	0ABE	broken-cluster
