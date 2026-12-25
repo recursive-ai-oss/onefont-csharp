@@ -439,7 +439,7 @@ internal sealed class UseShaper : ScriptShaper
                 // are neighbors, and the virama of a kinzi does not stack the consonant after it.
                 if (_script == ShapedScript.Myanmar && e - s > 1 && e - s <= SyllableSupport.MaxReordered)
                 {
-                    Reorder(info, s, e);
+                    Reorder(info, s, e, ctx.Face);
                 }
             }
 
@@ -590,7 +590,7 @@ internal sealed class UseShaper : ScriptShaper
                 int e = SyllableSupport.SyllableEnd(buffer, s);
                 if (e - s > 1 && e - s <= SyllableSupport.MaxReordered)
                 {
-                    Reorder(info, s, e);
+                    Reorder(info, s, e, ctx.Face);
                 }
 
                 s = e;
@@ -598,7 +598,7 @@ internal sealed class UseShaper : ScriptShaper
         }
     }
 
-    private void Reorder(GlyphInfo[] info, int s, int e)
+    private void Reorder(GlyphInfo[] info, int s, int e, FontData face)
     {
         bool myanmar = _script == ShapedScript.Myanmar;
         if (myanmar)
@@ -640,10 +640,18 @@ internal sealed class UseShaper : ScriptShaper
 
         // Pre-base vowels and medials go to the start of the cluster, in their logical order. In Myanmar only the vowel goes to the
         // start; the medial ra goes just before the base, after the vowels (Microsoft's Myanmar document, "Reordering characters").
+        // Universal Shaping Engine document, reordering: a pre-base sign stops behind a halant that still shows, one no lookup made
+        // part of a conjunct or a subjoined form (Sinhala writes no conjunct without a zero width joiner). Khmer's coeng and Tai
+        // Tham's sakot only stack.
+        bool stops = !myanmar && _script != ShapedScript.Khmer;
         int dest = s;
         for (int i = s; i < e; i++)
         {
-            if (info[i].Cat == CatPre && !(myanmar && info[i].CodePoint == 0x103C))
+            if (stops && info[i].Cat == CatH && info[i].CodePoint != 0x1A60 && info[i].Glyph == face.GetGlyphIndex(info[i].CodePoint))
+            {
+                dest = i + 1;
+            }
+            else if (info[i].Cat == CatPre && !(myanmar && info[i].CodePoint == 0x103C))
             {
                 SyllableSupport.MoveBefore(info, i, dest);
                 dest++;
