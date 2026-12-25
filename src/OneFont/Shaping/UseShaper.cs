@@ -133,6 +133,13 @@ internal sealed class UseShaper : ScriptShaper
             return CatMark;
         }
 
+        // The Tibetan rnam bcad (visarga) stands on its own: the Universal Shaping Engine specification overrides its syllabic
+        // category to Consonant_Dead, so text may start with it or have it after a tsheg without a dotted circle.
+        if (cp == 0x0F7F)
+        {
+            return CatOther;
+        }
+
         switch (isc)
         {
             case IndicSyllabicCategory.Consonant:
