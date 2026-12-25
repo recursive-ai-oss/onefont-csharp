@@ -324,6 +324,11 @@ internal static class TextShaper
                 // GPOS value records add their YAdvance to it (OpenType GPOS ValueRecord: advance height adjustment for vertical layout).
                 buffer.Pos[i].YAdvance = face.GetVerticalAdvance(buffer[i].Glyph);
             }
+
+            if (buffer[i].Glyph == 0)
+            {
+                ShowByStandIn(face, buffer, i, vertical);
+            }
         }
 
         if (positioned && layout.Gpos is { } gpos)
@@ -412,6 +417,29 @@ internal static class TextShaper
                 YOffset = pos.YOffset,
                 YAdvance = vertical ? -pos.YAdvance : 0,
             });
+        }
+    }
+
+    // Before GPOS, so that the font's positioning sees the glyph that is drawn.
+    private static void ShowByStandIn(FontData face, GlyphBuffer buffer, int i, bool vertical)
+    {
+        ref GlyphInfo info = ref buffer[i];
+        int glyph = StandIn.Glyph(face, info.CodePoint);
+        if (glyph == 0)
+        {
+            return;
+        }
+
+        info.Glyph = glyph;
+        info.Class = face.Layout.Gdef is { HasGlyphClasses: true } gdef ? (byte)gdef.GlyphClass(glyph) : (byte)Gdef.ClassBase;
+        int advance = StandIn.Advance(face, info.CodePoint, glyph, vertical);
+        if (vertical)
+        {
+            buffer.Pos[i].YAdvance = advance;
+        }
+        else
+        {
+            buffer.Pos[i].XAdvance = advance;
         }
     }
 
