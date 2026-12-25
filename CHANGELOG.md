@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-25
+
 ### Fixed
 
 - Fonts with no `GPOS` table, such as Hack: accents and vowel points are now placed over, under or beside their letter from the glyphs' boxes, instead of staying where the font drew them.
@@ -22,6 +24,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Letters typed with separate accents, such as Vietnamese in decomposed form, now use the composed letter the font has, with marks in canonical order. Arabic hamza and madda compose with their letter, and shadda comes before the vowel signs.
 - An accented or otherwise composed character the font lacks, such as U+1E17, was a missing-glyph box although the font had the letter and the accent. It is now shown with them, also through `FontFallbackChain` when no face has the character itself.
 - Hebrew presentation forms (U+FB1D-U+FB4E) typed with points after them: the points are now ordered together with the one inside the form.
+
+### Changed
+
+- The API is the same as in 1.11.0, but glyphs and positions differ for the text described above, so recorded glyph output and reference images with such text need to be remade.
 
 ## [1.11.0] - 2026-12-25
 
