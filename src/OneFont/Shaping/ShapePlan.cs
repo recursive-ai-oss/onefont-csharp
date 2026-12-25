@@ -127,6 +127,9 @@ internal abstract class ScriptShaper
     /// <summary>True for shapers that reorder glyphs between stages and so need the <see cref="ShapeContext"/> hooks (<see cref="Prepare"/>, <see cref="AfterStage"/>).</summary>
     public virtual bool Reorders => false;
 
+    /// <summary>Whether the lookups of a GSUB stage match only inside one syllable.</summary>
+    public virtual bool StaysInSyllable(int stage) => false;
+
     /// <summary>Called on the glyph run before any lookup runs, with the plan in hand; the default forwards to <see cref="PrepareRun(GlyphBuffer)"/>.</summary>
     public virtual void Prepare(ShapeContext context) => PrepareRun(context.Buffer);
 

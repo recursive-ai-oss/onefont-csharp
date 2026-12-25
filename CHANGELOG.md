@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Pointed Hebrew typed in the usual order: the points now reach the font in the order it expects, whatever order they were typed in. In fonts such as Liberation Serif the shin dot landed on the wrong arm, so shin read as sin. Fonts that cannot position marks show letters with points as the composed forms they have.
-- Myanmar: a kinzi was drawn as stacked letters in fonts such as Noto Sans Myanmar, and a dot below could stay apart from the medial it belongs with. The syllable is now reordered before the font's features apply.
+- Myanmar: a kinzi was drawn as stacked letters in fonts such as Noto Sans Myanmar, and a dot below could stay apart from the medial it belongs with. The syllable is now reordered before the font's features apply, and the features that build a syllable stay inside it, so that the consonant after a kinzi (as in မင်္ဂလာ) is not stacked under it.
 - Tibetan: the visarga (U+0F7F) after a space-like tsheg was drawn on a dotted circle.
 - Letters typed with separate accents, such as Vietnamese in decomposed form, now use the composed letter the font has, with marks in canonical order. Arabic hamza and madda compose with their letter, and shadda comes before the vowel signs.
 - An accented or otherwise composed character the font lacks, such as U+1E17, was a missing-glyph box although the font had the letter and the accent. It is now shown with them, also through `FontFallbackChain` when no face has the character itself.

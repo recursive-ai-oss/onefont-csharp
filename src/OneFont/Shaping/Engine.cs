@@ -95,6 +95,7 @@ internal sealed partial class Engine
         _ligCounter = 0;
         Exhausted = false;
         KeepJoiners = false;
+        WithinSyllable = false;
         _table = table;
         _gdef = gdef;
         _buf = buffer;
@@ -107,6 +108,9 @@ internal sealed partial class Engine
 
     /// <summary>When set, zero width joiners and non-joiners are never skipped, whatever the lookup flags say, so they block a match.</summary>
     public bool KeepJoiners { get; set; }
+
+    /// <summary>When set, a match (backtrack, input and lookahead) does not reach into another syllable.</summary>
+    public bool WithinSyllable { get; set; }
 
     /// <summary>True once the run used up its work budget; the lookups after that point were not applied.</summary>
     public bool Exhausted { get; private set; }
@@ -455,7 +459,7 @@ internal sealed partial class Engine
 
     // A lookup without flags ignores nothing, so the neighbor is the next glyph: kept small so that it is inlined.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int NextUnskipped(int i) => _flags == 0 ? i + 1 : NextPastIgnored(i);
+    private int NextUnskipped(int i) => _flags == 0 && !WithinSyllable ? i + 1 : NextPastIgnored(i);
 
     private int NextPastIgnored(int i)
     {
@@ -471,11 +475,11 @@ internal sealed partial class Engine
             Charge((j - i - 1) >> 2);
         }
 
-        return j;
+        return WithinSyllable && j < _buf.Count && _buf[j].Syllable != _buf[i].Syllable ? _buf.Count : j;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int PrevUnskipped(int i) => _flags == 0 ? i - 1 : PrevPastIgnored(i);
+    private int PrevUnskipped(int i) => _flags == 0 && !WithinSyllable ? i - 1 : PrevPastIgnored(i);
 
     private int PrevPastIgnored(int i)
     {
@@ -490,7 +494,7 @@ internal sealed partial class Engine
             Charge((i - j - 1) >> 2);
         }
 
-        return j;
+        return WithinSyllable && j >= 0 && _buf[j].Syllable != _buf[i].Syllable ? -1 : j;
     }
 
     // Attachment (GPOS lookup types 4 to 6). A mark belongs to the letter before it, so the ignore flags of a lookup do not lead

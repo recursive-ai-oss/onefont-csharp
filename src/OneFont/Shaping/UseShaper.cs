@@ -99,6 +99,10 @@ internal sealed class UseShaper : ScriptShaper
 
     public override bool Reorders => true;
 
+    // The Universal Shaping Engine and Myanmar documents apply the features before the last, presentation, group to one cluster at a
+    // time. Without that a virama a reordering left at the end of its cluster would subjoin the next cluster's consonant.
+    public override bool StaysInSyllable(int stage) => stage < Stages.Length - 1;
+
     public override uint[] ScriptTags(uint script) =>
         _v2 != 0 ? [_v2, _v1, Tag.Dflt, Tag.DfltLower, Tag.Latn] : [_v1, Tag.Dflt, Tag.DfltLower, Tag.Latn];
 

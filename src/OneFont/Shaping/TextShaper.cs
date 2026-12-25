@@ -286,6 +286,7 @@ internal static class TextShaper
         {
             if (engine is not null && st < plan.Gsub.Length && plan.Gsub[st].Length > 0)
             {
+                engine.WithinSyllable = shaper.StaysInSyllable(st);
                 engine.Run(plan.Gsub[st]);
             }
 
