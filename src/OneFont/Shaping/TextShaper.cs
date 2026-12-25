@@ -230,6 +230,11 @@ internal static class TextShaper
             }
         }
 
+        if (aat is null && script == Tag.Hebr)
+        {
+            MarkOrder.Apply(face, buffer, compose: !plan.HasGposMark);
+        }
+
         ShapeScratch scratch = ShapeScratch.Current;
         ShapeContext? context = null;
         if (reorders)

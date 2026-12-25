@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Pointed Hebrew typed in the usual order: the points now reach the font in the order it expects, whatever order they were typed in. In fonts such as Liberation Serif the shin dot landed on the wrong arm, so shin read as sin. Fonts that cannot position marks show letters with points as the composed forms they have.
+
 ## [1.11.0] - 2026-12-25
 
 ### Added

@@ -108,11 +108,12 @@ public class BidiReferenceTests
     // Hebrew points sit between letters. The font's kern lookup ignores marks, so a pair of letters with a point between them is kerned
     // here (as OpenType says); the reference does not kern across the mark. Without kerning the two agree exactly; with it the difference
     // is one kern value, at most 50 font units (2 px at 40 px).
+    // Typed in the order the points reach the font: the reference shapes them as typed, and this library puts them in that order.
     public static TheoryData<string, string> PointedCases => new()
     {
-        { "sheva and patah", "\u05D1\u05B0\u05BC\u05E8\u05B5\u05D0\u05E9\u05B4\u05C1\u05D9\u05EA \u05D1\u05B8\u05BC\u05E8\u05B8\u05D0" },
-        { "points", "\u05E9\u05B8\u05C1\u05DC\u05D5\u05B9\u05DD \u05E9\u05C2\u05B8\u05DE\u05B7\u05D9\u05B4\u05DD" },
-        { "cantillation", "\u05D1\u05B0\u05BC\u05E8\u05B5\u05D0\u05E9\u05B4\u05C1\u05D9\u05EA\u0591 \u05D1\u05B8\u05BC\u05E8\u05B8\u05D0\u0596" },
+        { "sheva and patah", "\u05D1\u05BC\u05B0\u05E8\u05B5\u05D0\u05E9\u05C1\u05B4\u05D9\u05EA \u05D1\u05BC\u05B8\u05E8\u05B8\u05D0" },
+        { "points", "\u05E9\u05C1\u05B8\u05DC\u05D5\u05B9\u05DD \u05E9\u05C2\u05B8\u05DE\u05B7\u05D9\u05B4\u05DD" },
+        { "cantillation", "\u05D1\u05BC\u05B0\u05E8\u05B5\u05D0\u05E9\u05C1\u05B4\u05D9\u05EA\u0591 \u05D1\u05BC\u05B8\u05E8\u05B8\u05D0\u0596" },
     };
 
     [Theory]
