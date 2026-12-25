@@ -71,7 +71,8 @@ internal sealed class Lookup
 /// <param name="Index">The lookup index.</param>
 /// <param name="Value">The feature value.</param>
 /// <param name="Mask">Zero for every glyph, else the glyphs whose <see cref="GlyphInfo.Mask"/> shares a bit with it.</param>
-internal readonly record struct PlannedLookup(int Index, int Value, uint Mask = 0);
+/// <param name="ThroughJoiners">Whether the lookup passes over joiners even in a shaper that keeps them.</param>
+internal readonly record struct PlannedLookup(int Index, int Value, uint Mask = 0, bool ThroughJoiners = false);
 
 /// <summary>
 /// A GSUB or GPOS table: the script, feature and lookup lists of the OpenType layout common header (OpenType spec, "OpenType Layout

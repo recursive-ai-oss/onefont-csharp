@@ -161,7 +161,9 @@ internal sealed partial class Engine
     {
         // Positioning looks through a joiner: it is there for substitution, and takes no room. Most runs have none, and pay nothing.
         _seeThrough = _gpos && (uint)_buf.CodePointBits >= 0x34F && HasJoiner();
+        bool runSeesThrough = _seeThrough;
         int around = (WithinSyllable ? WalkSyllable : 0) | (_seeThrough ? WalkJoiners : 0);
+        bool keep = KeepJoiners;
 
         // A table with very many lookups costs that much at every glyph, so its count widens the run's budget (up to 2,048 a glyph).
         _maxOps = Math.Min(_maxOps + ((long)Math.Min(lookups.Length, 2048) * _buf.Count), _ceiling);
@@ -201,6 +203,13 @@ internal sealed partial class Engine
             _mask = pl.Mask;
             _flags = lk.Flags;
             _walk = _flags | around;
+            _seeThrough = runSeesThrough;
+            KeepJoiners = keep;
+            if (pl.ThroughJoiners && HasJoiner())
+            {
+                (_seeThrough, KeepJoiners, _walk) = (true, false, _walk | WalkJoiners);
+            }
+
             _markSet = lk.MarkSet;
             _depth = 0;
             try
@@ -229,6 +238,8 @@ internal sealed partial class Engine
                 spent.GsubVisits += _visits - startVisits;
             }
         }
+
+        KeepJoiners = keep;
     }
 
     private void RunLookup(Lookup lk)
