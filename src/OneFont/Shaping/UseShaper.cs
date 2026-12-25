@@ -144,6 +144,12 @@ internal sealed class UseShaper : ScriptShaper
             return CatOther;
         }
 
+        // Microsoft's Myanmar document, "Well-formed Clusters": a digit other than zero can carry a syllable's marks.
+        if (cp is (>= 0x1041 and <= 0x1049) or (>= 0x1090 and <= 0x1099))
+        {
+            return CatGb;
+        }
+
         switch (isc)
         {
             case IndicSyllabicCategory.Consonant:
@@ -646,6 +652,21 @@ internal sealed class UseShaper : ScriptShaper
 
         if (myanmar)
         {
+            // "Anusvara (A) coming immediately after one or more below-base vowels (VBlw) will reorder immediately before them".
+            for (int i = s + 1; i < e; i++)
+            {
+                if (info[i].CodePoint is 0x1032 or 0x1036)
+                {
+                    int to = i;
+                    while (to > s && info[to - 1].CodePoint is 0x102F or 0x1030 or 0x1058 or 0x1059)
+                    {
+                        to--;
+                    }
+
+                    SyllableSupport.MoveBefore(info, i, to);
+                }
+            }
+
             for (int i = s; i < e; i++)
             {
                 if (info[i].Cat == CatPre && info[i].CodePoint == 0x103C)
