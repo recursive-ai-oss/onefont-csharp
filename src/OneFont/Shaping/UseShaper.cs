@@ -441,6 +441,20 @@ internal sealed class UseShaper : ScriptShaper
                 {
                     Reorder(info, s, e, ctx.Face);
                 }
+
+                // The Khmer document reorders before the features too: a font's rule for a register shifter ahead of an above
+                // vowel needs the pre-base vowel typed between them out of the way.
+                if (_script == ShapedScript.Khmer && e - s > 1 && e - s <= SyllableSupport.MaxReordered)
+                {
+                    int dest = s;
+                    for (int i = s; i < e; i++)
+                    {
+                        if (info[i].Cat == CatPre)
+                        {
+                            SyllableSupport.MoveBefore(info, i, dest++);
+                        }
+                    }
+                }
             }
 
             s = e;
@@ -540,7 +554,7 @@ internal sealed class UseShaper : ScriptShaper
             }
         }
 
-        // Outside Myanmar the glyphs stay in logical order while the basic features run (their patterns expect it) and are reordered after them.
+        // Outside Myanmar and Khmer's pre-base vowels the glyphs stay in logical order while the basic features run and are reordered after them.
     }
 
     public override void AfterStage(int stage, ShapeContext ctx)
