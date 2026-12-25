@@ -160,7 +160,7 @@ internal sealed partial class Engine
     public void Run(PlannedLookup[] lookups)
     {
         // Positioning looks through a joiner: it is there for substitution, and takes no room. Most runs have none, and pay nothing.
-        _seeThrough = _gpos && HasJoiner();
+        _seeThrough = _gpos && (uint)_buf.CodePointBits >= 0x34F && HasJoiner();
         int around = (WithinSyllable ? WalkSyllable : 0) | (_seeThrough ? WalkJoiners : 0);
 
         // A table with very many lookups costs that much at every glyph, so its count widens the run's budget (up to 2,048 a glyph).
@@ -294,7 +294,7 @@ internal sealed partial class Engine
     private int PassOverStretch(Lookup lk, int i)
     {
         ReadOnlySpan<GlyphInfo> glyphs = _buf.ContiguousFrom(i);
-        bool everyGlyphCounts = _flags == 0 && _mask == 0 && !_seeThrough;
+        bool everyGlyphCounts = (_walk & ~WalkSyllable) == 0 && _mask == 0;
         // A damaged subtable can leave the sum past the limit without ending the run: the next glyph that counts ends it, as when
         // charged one at a time.
         long room = Math.Max(0, _maxOps - _ops) / lk.Count;
@@ -423,10 +423,15 @@ internal sealed partial class Engine
 
     // ---- Glyph skipping (lookup flags, OpenType "LookupFlag") ----
 
-    private bool Skip(int i)
+    // Most lookups ignore nothing and most runs hold no joiner: the test for that is inlined.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool Skip(int i) => (_walk & ~WalkSyllable) != 0 && SkipIgnored(i);
+
+    private bool SkipIgnored(int i)
     {
         int f = _flags;
-        if (_seeThrough && _buf[i].CodePoint is 0x200C or 0x200D or 0x34F)
+        ref GlyphInfo g = ref _buf[i];
+        if (_seeThrough && IsJoiner(g.CodePoint))
         {
             return true;
         }
@@ -436,7 +441,6 @@ internal sealed partial class Engine
             return false;
         }
 
-        ref GlyphInfo g = ref _buf[i];
         if (KeepJoiners && g.CodePoint is 0x200C or 0x200D)
         {
             return false;
@@ -556,16 +560,26 @@ internal sealed partial class Engine
 
     private bool HasJoiner()
     {
-        for (int i = 0; i < _buf.Count; i++)
+        for (int i = 0; i < _buf.Count;)
         {
-            if (_buf[i].CodePoint is 0x200C or 0x200D or 0x34F)
+            ReadOnlySpan<GlyphInfo> glyphs = _buf.ContiguousFrom(i);
+            foreach (ref readonly GlyphInfo g in glyphs)
             {
-                return true;
+                if (IsJoiner(g.CodePoint))
+                {
+                    return true;
+                }
             }
+
+            i += glyphs.Length;
         }
 
         return false;
     }
+
+    // U+034F, U+200C or U+200D. Letters of the scripts below U+034F are settled by the first comparison.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsJoiner(int cp) => cp >= 0x34F && (cp == 0x34F || (uint)(cp - 0x200C) <= 1);
 
     // Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt).
     private static bool IsDefaultIgnorable(int cp) =>

@@ -227,6 +227,12 @@ internal static class MarkOrder
     /// </summary>
     public static int Spell(FontData face, int cp, Span<int> parts)
     {
+        // Most of what a font lacks is in blocks where nothing decomposes: ideographs, variation selectors, emoji.
+        if (cp is (>= 0x3100 and < 0xF900) or (> 0xFB4E and < 0x10000) or (>= 0x1D200 and < 0x2F800) or >= 0x2FA20)
+        {
+            return 0;
+        }
+
         Span<int> tail = stackalloc int[MaxSpelled];
         for (int t = 0; t < MaxSpelled - 1 && (TryDecompose(cp, out int first, out int second) || TryDecomposeOneWay(cp, out first, out second));)
         {
