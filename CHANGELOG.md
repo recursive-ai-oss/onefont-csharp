@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Myanmar: an anusvara after a below-base vowel now comes before it, and a mark on a digit no longer gets a dotted circle.
 - Sinhala, Balinese, Javanese and other scripts: a vowel sign written before its consonant jumped back over a visible virama to the previous letter, as in Sinhala පේයෝ.
 - Devanagari and other Indic scripts: a reph before a consonant with a visible virama now sits on that consonant, as in शार्ड्स, not on the last one.
+- A zero width non-joiner or combining grapheme joiner no longer stops a mark from attaching to its letter, or a pair from kerning; a zero width joiner no longer stops kerning.
 - Khmer: a register shifter before a vowel written both in front and above took the wrong form; the front part is now moved before the font’s features apply.
 - Kannada, Telugu, Oriya and Bengali: vowel signs now go on the right side of a subjoined consonant, so that for example the Kannada i sign joins its consonant (ಯಲ್ಲಿ) instead of hanging on the one below.
 - Tibetan: the visarga (U+0F7F) after a space-like tsheg was drawn on a dotted circle.

@@ -316,7 +316,8 @@ internal static class TextShaper
                 continue;
             }
 
-            buffer.Pos[i].XAdvance = face.GetAdvance(buffer[i].Glyph);
+            // A joiner takes no room, so a mark placed past it does not count its width.
+            buffer.Pos[i].XAdvance = buffer[i].CodePoint is 0x200C or 0x200D or 0x34F && IsOwnGlyph(face, in buffer[i]) ? 0 : face.GetAdvance(buffer[i].Glyph);
             if (vertical)
             {
                 // The pen moves down the column by the glyph's advance height (positive here, negated on output); vkrn and other

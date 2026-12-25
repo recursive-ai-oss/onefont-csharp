@@ -96,6 +96,7 @@ internal sealed partial class Engine
         Exhausted = false;
         KeepJoiners = false;
         WithinSyllable = false;
+        _seeThrough = false;
         _table = table;
         _gdef = gdef;
         _buf = buffer;
@@ -111,6 +112,8 @@ internal sealed partial class Engine
 
     /// <summary>When set, a match (backtrack, input and lookahead) does not reach into another syllable.</summary>
     public bool WithinSyllable { get; set; }
+
+    private bool _seeThrough;
 
     /// <summary>True once the run used up its work budget; the lookups after that point were not applied.</summary>
     public bool Exhausted { get; private set; }
@@ -151,6 +154,9 @@ internal sealed partial class Engine
     /// <summary>Runs the planned lookups in order.</summary>
     public void Run(PlannedLookup[] lookups)
     {
+        // Positioning looks through a joiner: it is there for substitution, and takes no room. Most runs have none, and pay nothing.
+        _seeThrough = _gpos && HasJoiner();
+
         // A table with very many lookups costs that much at every glyph, so its count widens the run's budget (up to 2,048 a glyph).
         _maxOps = Math.Min(_maxOps + ((long)Math.Min(lookups.Length, 2048) * _buf.Count), _ceiling);
         long startVisits = _visits;
@@ -281,7 +287,7 @@ internal sealed partial class Engine
     private int PassOverStretch(Lookup lk, int i)
     {
         ReadOnlySpan<GlyphInfo> glyphs = _buf.ContiguousFrom(i);
-        bool everyGlyphCounts = _flags == 0 && _mask == 0;
+        bool everyGlyphCounts = _flags == 0 && _mask == 0 && !_seeThrough;
         // A damaged subtable can leave the sum past the limit without ending the run: the next glyph that counts ends it, as when
         // charged one at a time.
         long room = Math.Max(0, _maxOps - _ops) / lk.Count;
@@ -413,6 +419,11 @@ internal sealed partial class Engine
     private bool Skip(int i)
     {
         int f = _flags;
+        if (_seeThrough && _buf[i].CodePoint is 0x200C or 0x200D or 0x34F)
+        {
+            return true;
+        }
+
         if (f == 0)
         {
             return false;
@@ -459,7 +470,7 @@ internal sealed partial class Engine
 
     // A lookup without flags ignores nothing, so the neighbor is the next glyph: kept small so that it is inlined.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int NextUnskipped(int i) => _flags == 0 && !WithinSyllable ? i + 1 : NextPastIgnored(i);
+    private int NextUnskipped(int i) => _flags == 0 && !WithinSyllable && !_seeThrough ? i + 1 : NextPastIgnored(i);
 
     private int NextPastIgnored(int i)
     {
@@ -479,7 +490,7 @@ internal sealed partial class Engine
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int PrevUnskipped(int i) => _flags == 0 && !WithinSyllable ? i - 1 : PrevPastIgnored(i);
+    private int PrevUnskipped(int i) => _flags == 0 && !WithinSyllable && !_seeThrough ? i - 1 : PrevPastIgnored(i);
 
     private int PrevPastIgnored(int i)
     {
@@ -504,6 +515,18 @@ internal sealed partial class Engine
     private bool SkipBeforeMark(int i)
     {
         ref GlyphInfo g = ref _buf[i];
+
+        // A mark still reaches its letter past a non-joiner or a grapheme joiner; a zero width joiner keeps them apart.
+        if (g.CodePoint is 0x200C or 0x34F)
+        {
+            return true;
+        }
+
+        if (g.CodePoint == 0x200D && _seeThrough && g.Class != Gdef.ClassMark)
+        {
+            return false;
+        }
+
         if (g.Class != Gdef.ClassMark)
         {
             return IsDefaultIgnorable(g.CodePoint) && Skip(i);
@@ -524,6 +547,19 @@ internal sealed partial class Engine
         return false;
     }
 
+    private bool HasJoiner()
+    {
+        for (int i = 0; i < _buf.Count; i++)
+        {
+            if (_buf[i].CodePoint is 0x200C or 0x200D or 0x34F)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt).
     private static bool IsDefaultIgnorable(int cp) =>
         cp is 0xAD or 0x34F or 0x61C or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F)
@@ -535,7 +571,7 @@ internal sealed partial class Engine
     private int PrecedingMark(int i)
     {
         int j = i - 1;
-        if (_flags != 0)
+        if (_flags != 0 || _seeThrough)
         {
             while (j >= 0 && SkipBeforeMark(j))
             {
