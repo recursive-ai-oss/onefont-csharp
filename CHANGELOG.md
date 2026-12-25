@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-25
+
 ### Added
 
 - **Apple's `morx` table.** Fonts with `morx` are shaped through it: rearrangement, contextual, ligature, noncontextual and insertion subtables, with `ShapingOptions.Features` mapped to Apple's feature types. Thai in Thonburi combines its vowels and tone marks instead of drawing them apart, ligatures such as "fi" form in Apple's Latin fonts, and Apple's Arabic and Indic fonts get their forms.
@@ -13,7 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A face with a `morx` table is shaped through it even when it also has `GSUB`, as macOS does, and its text is not reordered first. Fonts without `morx` shape as before.
-- Shaping is faster: lookups step over the glyphs they cannot start at in one pass, pair and context classes are remembered, and lookups without flags find a neighboring glyph directly. Output and limits are unchanged.
+- Shaping is faster than in 1.10.1, most of all for Devanagari: lookups step over the glyphs they cannot start at in one pass, pair and context classes are remembered, and lookups without flags find a neighboring glyph directly. Output and limits are unchanged.
 
 ## [1.10.1] - 2026-12-24
 
