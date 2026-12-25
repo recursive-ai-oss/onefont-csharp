@@ -28,7 +28,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - **Apple's `morx` table.** Fonts with `morx` are shaped through it: rearrangement, contextual, ligature, noncontextual and insertion subtables, with `ShapingOptions.Features` mapped to Apple's feature types. Thai in Thonburi combines its vowels and tone marks instead of drawing them apart, ligatures such as "fi" form in Apple's Latin fonts, and Apple's Arabic and Indic fonts get their forms.
-- **Positioning in Apple's fonts.** On a face with `morx`: the `kerx` table (formats 0, 1, 2, 4 and 6, with `ankr`), which takes the place of `GPOS`, and Apple's version 1.0 `kern` table (formats 0 to 3). Marks and kerning lie where macOS puts them.
+- **Positioning in Apple's fonts.** On a face with `morx`: the `kerx` table (formats 0, 1, 2, 4 and 6, with `ankr`), which takes the place of `GPOS`, and Apple's version 1.0 `kern` table (formats 0 to 3). Marks and kerning lie where macOS puts them, apart from the differences listed in `docs/shaping.md`.
 - **Arabic and Hebrew marks on a face with `morx`** are prepared as macOS does it: hamza and madda composed, shadda ahead of the vowels, Hebrew points in Apple's order and, in fonts that cannot position them, composed into presentation forms.
 
 ### Fixed
@@ -37,7 +37,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- A face with a `morx` table is shaped through it even when it also has `GSUB`, as macOS does, and its text is not reordered first. Fonts without `morx` shape as before.
+- A face with a `morx` table is shaped through it even when it also has `GSUB`, as macOS does, and its text is not reordered first. Fonts without `morx` shape as before, apart from the mark fix above.
 - Shaping is faster than in 1.10.1, most of all for Devanagari: lookups step over the glyphs they cannot start at in one pass, pair and context classes are remembered, and lookups without flags find a neighboring glyph directly. Output and limits are unchanged.
 
 ## [1.10.1] - 2026-12-24
