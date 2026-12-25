@@ -34,6 +34,10 @@ internal sealed partial class Engine
     private bool _rtl;
     private uint _mask;
     private int _flags;
+
+    // The lookup's flags, and above them what else makes a match look past the next glyph: zero means it is the next one.
+    private int _walk;
+    private const int WalkSyllable = 1 << 16, WalkJoiners = 1 << 17;
     private int _markSet;
     private int _value;
     private int _depth;
@@ -83,6 +87,7 @@ internal sealed partial class Engine
         _rtl = rtl;
         _mask = 0;
         _flags = 0;
+        _walk = 0;
         _markSet = 0;
         _value = 0;
         _depth = 0;
@@ -156,6 +161,7 @@ internal sealed partial class Engine
     {
         // Positioning looks through a joiner: it is there for substitution, and takes no room. Most runs have none, and pay nothing.
         _seeThrough = _gpos && HasJoiner();
+        int around = (WithinSyllable ? WalkSyllable : 0) | (_seeThrough ? WalkJoiners : 0);
 
         // A table with very many lookups costs that much at every glyph, so its count widens the run's budget (up to 2,048 a glyph).
         _maxOps = Math.Min(_maxOps + ((long)Math.Min(lookups.Length, 2048) * _buf.Count), _ceiling);
@@ -194,6 +200,7 @@ internal sealed partial class Engine
             _value = pl.Value;
             _mask = pl.Mask;
             _flags = lk.Flags;
+            _walk = _flags | around;
             _markSet = lk.MarkSet;
             _depth = 0;
             try
@@ -470,7 +477,7 @@ internal sealed partial class Engine
 
     // A lookup without flags ignores nothing, so the neighbor is the next glyph: kept small so that it is inlined.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int NextUnskipped(int i) => _flags == 0 && !WithinSyllable && !_seeThrough ? i + 1 : NextPastIgnored(i);
+    private int NextUnskipped(int i) => _walk == 0 ? i + 1 : NextPastIgnored(i);
 
     private int NextPastIgnored(int i)
     {
@@ -490,7 +497,7 @@ internal sealed partial class Engine
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int PrevUnskipped(int i) => _flags == 0 && !WithinSyllable && !_seeThrough ? i - 1 : PrevPastIgnored(i);
+    private int PrevUnskipped(int i) => _walk == 0 ? i - 1 : PrevPastIgnored(i);
 
     private int PrevPastIgnored(int i)
     {
@@ -934,6 +941,7 @@ internal sealed partial class Engine
         int savedFlags = _flags, savedSet = _markSet;
         _depth++;
         _flags = lk.Flags;
+        _walk = (_walk & ~0xFFFF) | _flags;
         _markSet = lk.MarkSet;
         try
         {
@@ -943,6 +951,7 @@ internal sealed partial class Engine
         {
             _depth--;
             _flags = savedFlags;
+            _walk = (_walk & ~0xFFFF) | savedFlags;
             _markSet = savedSet;
         }
     }
