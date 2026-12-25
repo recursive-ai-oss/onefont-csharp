@@ -691,6 +691,7 @@ internal sealed class IndicShaper : ScriptShaper
         info[b].Flags |= GlyphFlags.Base;
         bool word = s == 0 || info[s - 1].Cat == CatOther;
         byte lastPos = PosBase;
+        bool unjoined = false; // after a vowel or a placeholder: the last consonant takes no form of the font
         for (int i = s; i < e; i++)
         {
             ref GlyphInfo g = ref info[i];
@@ -750,10 +751,13 @@ internal sealed class IndicShaper : ScriptShaper
                         }
 
                         g.Pos = lastPos;
+                        unjoined = headIdx >= 0
+                            && (info[i - 1].Cat == CatZwnj
+                                || (lastPos == PosPostC && !FormsWithHalant(ctx, info, s, i, StPstf, halant) && !FormsWithHalant(ctx, info, s, i, StPref, halant)));
 
                         // The halant, nukta and joiners ahead of a subjoined or post-base consonant move with it, so that a sign
                         // sorted ahead of that consonant does not come between them.
-                        for (int j = i - 1; j > b && info[j].Cat is CatH or CatN or CatZwj or CatZwnj; j--)
+                        for (int j = i - 1; !unjoined && j > b && info[j].Cat is CatH or CatN or CatZwj or CatZwnj; j--)
                         {
                             info[j].Pos = lastPos;
                         }
@@ -766,6 +770,13 @@ internal sealed class IndicShaper : ScriptShaper
                         g.Pos = lastPos;
                         break;
                     default:
+                        // A sign moved ahead of a consonant that joins nothing before it would leave the font nothing to draw it
+                        // with: after a vowel or a placeholder such a consonant is not the base, so its signs stay as typed.
+                        if (unjoined && g.Cat == CatM && g.Pos > PosBase)
+                        {
+                            g.Pos = PosAfterPost;
+                        }
+
                         if (g.Pos != PosPreM)
                         {
                             lastPos = g.Pos;
