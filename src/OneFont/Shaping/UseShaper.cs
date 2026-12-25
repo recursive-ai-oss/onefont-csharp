@@ -416,6 +416,14 @@ internal sealed class UseShaper : ScriptShaper
             if (info[s].Cat != CatOther && e - s > 1 || (e - s == 1 && info[s].Cat == CatRepha))
             {
                 Classes(info, s, e);
+
+                // Microsoft's Myanmar document reorders the cluster before any feature applies, so the lookups see the kinzi after
+                // its base and the pre-base vowel out of the way: a medial wa and the dot below that follows the vowel in the text
+                // are neighbors, and the virama of a kinzi does not stack the consonant after it.
+                if (_script == ShapedScript.Myanmar && e - s > 1 && e - s <= SyllableSupport.MaxReordered)
+                {
+                    Reorder(info, s, e);
+                }
             }
 
             s = e;
@@ -515,7 +523,7 @@ internal sealed class UseShaper : ScriptShaper
             }
         }
 
-        // The glyphs stay in logical order while the basic features run (their patterns expect it); the reordering comes after them.
+        // Outside Myanmar the glyphs stay in logical order while the basic features run (their patterns expect it) and are reordered after them.
     }
 
     public override void AfterStage(int stage, ShapeContext ctx)
@@ -558,14 +566,14 @@ internal sealed class UseShaper : ScriptShaper
             return;
         }
 
-        if (stage == StReorder)
+        if (stage == StReorder && _script != ShapedScript.Myanmar)
         {
             for (int s = 0; s < buffer.Count;)
             {
                 int e = SyllableSupport.SyllableEnd(buffer, s);
                 if (e - s > 1 && e - s <= SyllableSupport.MaxReordered)
                 {
-                    FinalReorder(info, s, e);
+                    Reorder(info, s, e);
                 }
 
                 s = e;
@@ -573,7 +581,7 @@ internal sealed class UseShaper : ScriptShaper
         }
     }
 
-    private void FinalReorder(GlyphInfo[] info, int s, int e)
+    private void Reorder(GlyphInfo[] info, int s, int e)
     {
         bool myanmar = _script == ShapedScript.Myanmar;
         if (myanmar)

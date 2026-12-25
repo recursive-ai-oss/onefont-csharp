@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Pointed Hebrew typed in the usual order: the points now reach the font in the order it expects, whatever order they were typed in. In fonts such as Liberation Serif the shin dot landed on the wrong arm, so shin read as sin. Fonts that cannot position marks show letters with points as the composed forms they have.
+- Myanmar: a kinzi was drawn as stacked letters in fonts such as Noto Sans Myanmar, and a dot below could stay apart from the medial it belongs with. The syllable is now reordered before the font's features apply.
 
 ## [1.11.0] - 2026-12-25
 
