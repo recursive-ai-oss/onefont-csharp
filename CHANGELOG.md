@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Myanmar: an anusvara after a below-base vowel now comes before it, and a mark on a digit no longer gets a dotted circle.
 - Sinhala, Balinese, Javanese and other scripts: a vowel sign written before its consonant jumped back over a visible virama to the previous letter, as in Sinhala පේයෝ.
 - Devanagari and other Indic scripts: a reph before a consonant with a visible virama now sits on that consonant, as in शार्ड्स, not on the last one.
+- Kannada, Telugu, Oriya and Bengali: vowel signs now go on the right side of a subjoined consonant, so that for example the Kannada i sign joins its consonant (ಯಲ್ಲಿ) instead of hanging on the one below.
 - Tibetan: the visarga (U+0F7F) after a space-like tsheg was drawn on a dotted circle.
 - Letters typed with separate accents, such as Vietnamese in decomposed form, now use the composed letter the font has, with marks in canonical order. Arabic hamza and madda compose with their letter, and shadda comes before the vowel signs.
 - An accented or otherwise composed character the font lacks, such as U+1E17, was a missing-glyph box although the font had the letter and the accent. It is now shown with them, also through `FontFallbackChain` when no face has the character itself.

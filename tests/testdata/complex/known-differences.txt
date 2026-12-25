@@ -7,7 +7,6 @@ bengali	0982	broken-cluster
 bengali	0995 09CD 0995	bengali-form
 bengali	0995 200D 09CD 09B7	joiner-kerning
 bengali	09B0 09CD 0995 09BF	bengali-form
-bengali	09B0 09CD 09AC 09CD 09AF	bengali-form
 bengali	09B8 09CD 09AC 09BE 09A7 09C0 09A8 09A4 09BE	bengali-form
 bengali	09BC	broken-cluster
 bengali	09CD	broken-cluster
@@ -36,7 +35,6 @@ javanese	A9B6	broken-cluster
 kannada	0C82	broken-cluster
 kannada	0C95 0CCD 0CB7 0CBF	kannada-conjunct
 kannada	0C9C 0CCD 0C9E 0CBE	kannada-conjunct
-kannada	0CB8 0CCD 0CB5 0CBE 0CA4 0C82 0CA4 0CCD 0CB0 0CCD 0CAF	kannada-conjunct
 kannada	0CBE	broken-cluster
 kannada	0CBF	broken-cluster
 kannada	0CC6	broken-cluster

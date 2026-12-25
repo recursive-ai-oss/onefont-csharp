@@ -234,7 +234,7 @@ internal sealed class IndicShaper : ScriptShaper
     }
 
     // The class a dependent vowel sign or modifier is sorted into; the Devanagari and Gujarati tables put all of them after the subjoined forms.
-    private byte MatraClass(IndicPositionalCategory ipc)
+    private byte MatraClass(int cp, IndicPositionalCategory ipc)
     {
         switch (ipc)
         {
@@ -253,8 +253,31 @@ internal sealed class IndicShaper : ScriptShaper
             return PosAfterSub;
         }
 
-        // Signs keep their logical order after the consonants, so every sign sorts after the post-base consonants.
-        return PosAfterPost;
+        // Microsoft's Bengali, Oriya, Telugu and Kannada documents give each sign its side of the subjoined and post-base forms.
+        // A sign that stands with the base has to meet it, or the font cannot draw the two as one glyph.
+        bool beforeSub = _script switch
+        {
+            ShapedScript.Oriya => cp is 0x0B3F or 0x0B56,
+            ShapedScript.Telugu => cp is 0x0C41 or 0x0C42 or 0x0C62 or 0x0C63,
+            ShapedScript.Kannada => cp is 0x0CBE or 0x0CBF or 0x0CC1 or 0x0CC2 or 0x0CC6 or 0x0CCC or 0x0CE2 or 0x0CE3,
+            _ => false,
+        };
+        if (beforeSub)
+        {
+            return PosBeforeSub;
+        }
+
+        bool beforePost = _script switch
+        {
+            ShapedScript.Bengali => ipc == IndicPositionalCategory.Bottom,
+            ShapedScript.Oriya => cp is (>= 0x0B41 and <= 0x0B44) or 0x0B62 or 0x0B63,
+            ShapedScript.Telugu => cp is 0x0C43 or 0x0C44,
+            ShapedScript.Kannada => cp is 0x0CC3 or 0x0CC4 or 0x0CD5 or 0x0CD6,
+            _ => false,
+        };
+
+        // Other signs keep their logical order after the consonants.
+        return beforePost ? PosAfterSub : PosAfterPost;
     }
 
     // ---- Building the run: decomposition, syllables, dotted circles ----
@@ -303,11 +326,19 @@ internal sealed class IndicShaper : ScriptShaper
                 cls[m] = clusters[k];
                 byte c = Classify(cp, isc);
                 cat[m] = c;
-                matra[m] = c == CatM ? MatraClass(ipc) : c is CatSm or CatVd ? PosSmVd : (byte)0;
+                // The Oriya candrabindu sits with its base, ahead of what is subjoined to it.
+                matra[m] = c == CatM ? MatraClass(cp, ipc) : cp == 0x0B01 ? PosBeforeSub : c is CatSm or CatVd ? PosSmVd : (byte)0;
                 // Telugu's fonts ligate an above-base sign (and the length mark that follows it in the split ai and au) with the base itself,
                 // so these signs sit next to the base, ahead of its below-base forms.
                 aboveSign[m] = c == CatM && _script == ShapedScript.Telugu
                     && (ipc is IndicPositionalCategory.Top or IndicPositionalCategory.Overstruck || (m > 0 && aboveSign[m - 1] && cps[m - 1] != cp));
+
+                // A Telugu ai length mark with no vowel sign ahead of it stands with its base like the signs below.
+                if (cp == 0x0C56 && !aboveSign[m])
+                {
+                    matra[m] = PosBeforeSub;
+                }
+
                 m++;
             }
         }
@@ -710,6 +741,14 @@ internal sealed class IndicShaper : ScriptShaper
                         }
 
                         g.Pos = lastPos;
+
+                        // The halant, nukta and joiners ahead of a subjoined or post-base consonant move with it, so that a sign
+                        // sorted ahead of that consonant does not come between them.
+                        for (int j = i - 1; j > b && info[j].Cat is CatH or CatN or CatZwj or CatZwnj; j--)
+                        {
+                            info[j].Pos = lastPos;
+                        }
+
                         break;
                     case CatH:
                     case CatN:
