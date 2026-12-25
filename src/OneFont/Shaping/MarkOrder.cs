@@ -24,8 +24,21 @@ internal static class MarkOrder
     /// </summary>
     public static void Apply(FontData face, GlyphBuffer buffer, bool hebrewForms)
     {
-        Span<GlyphInfo> marks = stackalloc GlyphInfo[FromLetter + MaxMarks];
+        // Most runs have no mark at all: find the first before paying for the working space below.
         for (int i = 0; i < buffer.Count; i++)
+        {
+            if (CombiningClass(buffer[i].CodePoint) != 0)
+            {
+                ApplyFrom(face, buffer, i, hebrewForms);
+                return;
+            }
+        }
+    }
+
+    private static void ApplyFrom(FontData face, GlyphBuffer buffer, int from, bool hebrewForms)
+    {
+        Span<GlyphInfo> marks = stackalloc GlyphInfo[FromLetter + MaxMarks];
+        for (int i = from; i < buffer.Count; i++)
         {
             if (CombiningClass(buffer[i].CodePoint) == 0)
             {
@@ -262,10 +275,29 @@ internal static class MarkOrder
         info.Class = face.Layout.Gdef is { HasGlyphClasses: true } gdef ? (byte)gdef.GlyphClass(info.Glyph)
             : Scripts.IsMark(info.CodePoint) ? (byte)Gdef.ClassMark : (byte)Gdef.ClassBase;
 
-    public static int CombiningClass(int cp)
+    // The classes of U+0000 to U+30FF, where the scripts with marks mostly are, one byte each: every glyph of a run is asked.
+    private const int DirectLimit = 0x3100;
+
+    private static readonly byte[] DirectClasses = BuildDirectClasses();
+
+    private static byte[] BuildDirectClasses()
     {
-        // U+0300 is the first combining mark.
-        if (cp < 0x300)
+        var classes = new byte[DirectLimit];
+        ReadOnlySpan<int> first = NormalizationData.ClassFirst;
+        for (int i = 0; i < first.Length && first[i] < DirectLimit; i++)
+        {
+            classes.AsSpan(first[i], Math.Min(NormalizationData.ClassLast[i], DirectLimit - 1) - first[i] + 1).Fill((byte)NormalizationData.ClassValue[i]);
+        }
+
+        return classes;
+    }
+
+    public static int CombiningClass(int cp) => (uint)cp < DirectLimit ? DirectClasses[cp] : SearchClass(cp);
+
+    private static int SearchClass(int cp)
+    {
+        // Ideographs, Hangul syllables and the emoji planes have no combining marks.
+        if (cp is (>= 0x3400 and <= 0x9FFF) or (>= 0xAC00 and <= 0xD7AF) or >= 0x1F000)
         {
             return 0;
         }
