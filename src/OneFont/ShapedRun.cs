@@ -149,7 +149,7 @@ public sealed class ShapedRun
 /// Where one glyph of a <see cref="ShapedRun"/> came from: its first character and its position in the order the shaper produced. Indic and
 /// similar shapers move glyphs, and the run then lists clusters in logical order; <see cref="ShaperIndex"/> keeps the shaper's own order.
 /// </summary>
-/// <param name="CodePoint">The first code point the glyph stands for (a lone surrogate counts as U+FFFD). A glyph the shaper made from nothing, such as a dotted circle, takes the code point of the character it was inserted for.</param>
+/// <param name="CodePoint">The first code point the glyph stands for (a lone surrogate counts as U+FFFD). A letter that the shaper composed with its marks reports the composed code point. A glyph the shaper made from nothing, such as a dotted circle, takes the code point of the character it was inserted for.</param>
 /// <param name="Cluster">The offset in the shaped text, in UTF-16 code units, of the grapheme cluster the glyph belongs to in the shaper's output (the caller's text offset for the code point entry points).</param>
 /// <param name="ShaperIndex">The glyph's index among the glyphs of the whole run in the order the shaper gave them, which differs from its index in <see cref="ShapedRun.Glyphs"/> only for glyphs of a run that was reordered.</param>
 public readonly record struct ShapedGlyphOrigin(int CodePoint, int Cluster, int ShaperIndex);

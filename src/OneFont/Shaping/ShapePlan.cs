@@ -127,6 +127,9 @@ internal abstract class ScriptShaper
     /// <summary>True for shapers that reorder glyphs between stages and so need the <see cref="ShapeContext"/> hooks (<see cref="Prepare"/>, <see cref="AfterStage"/>).</summary>
     public virtual bool Reorders => false;
 
+    /// <summary>Whether the lookups of a GSUB stage match only inside one syllable.</summary>
+    public virtual bool StaysInSyllable(int stage) => false;
+
     /// <summary>Called on the glyph run before any lookup runs, with the plan in hand; the default forwards to <see cref="PrepareRun(GlyphBuffer)"/>.</summary>
     public virtual void Prepare(ShapeContext context) => PrepareRun(context.Buffer);
 
@@ -243,6 +246,9 @@ internal sealed class ShapePlan
     /// <summary>Whether a GPOS lookup came from the kern feature, so the legacy kern table must stay out of the way.</summary>
     public bool HasGposKern { get; private init; }
 
+    /// <summary>Whether an enabled GPOS <c>mark</c> feature places marks on their letters; without one, Hebrew letters take their points.</summary>
+    public bool HasGposMark { get; private init; }
+
     /// <summary>Whether the font has rtlm lookups for this script, in which case mirrored characters are left to them.</summary>
     public bool HasRtlm { get; private init; }
 
@@ -260,20 +266,21 @@ internal sealed class ShapePlan
                 perStage[i] = [];
             }
 
-            Collect(gs, scripts, language, shaper, features, rtl, vertical, stages, perStage, out _, out rtlm);
+            Collect(gs, scripts, language, shaper, features, rtl, vertical, stages, perStage, out _, out _, out rtlm);
             gsub = [.. perStage.Select(Flatten)];
         }
 
         PlannedLookup[] gpos = [];
         bool kern = false;
+        bool mark = false;
         if (face.Gpos is { } gp)
         {
             var one = new SortedDictionary<int, (int, uint)>[1] { [] };
-            Collect(gp, scripts, language, shaper, features, rtl, vertical, [], one, out kern, out _);
+            Collect(gp, scripts, language, shaper, features, rtl, vertical, [], one, out kern, out mark, out _);
             gpos = Flatten(one[0]);
         }
 
-        return new ShapePlan { Script = script, Language = language, Features = features, Shaper = shaper, Rtl = rtl, Vertical = vertical, Gsub = gsub, Gpos = gpos, HasGposKern = kern, HasRtlm = rtlm };
+        return new ShapePlan { Script = script, Language = language, Features = features, Shaper = shaper, Rtl = rtl, Vertical = vertical, Gsub = gsub, Gpos = gpos, HasGposKern = kern, HasGposMark = mark, HasRtlm = rtlm };
     }
 
     private const uint TagRvrn = 0x7276726E;
@@ -311,9 +318,10 @@ internal sealed class ShapePlan
     private static PlannedLookup[] Flatten(SortedDictionary<int, (int Value, uint Mask)> d) => [.. d.Take(MaxLookups).Select(kv => new PlannedLookup(kv.Key, kv.Value.Value, kv.Value.Mask))];
 
     // Walks the feature list of the selected language system and files each enabled feature's lookups under its stage.
-    private static void Collect(LayoutTable table, uint[] scripts, uint language, ScriptShaper shaper, FeatureSet user, bool rtl, bool vertical, uint[][] stages, SortedDictionary<int, (int Value, uint Mask)>[] into, out bool kern, out bool rtlm)
+    private static void Collect(LayoutTable table, uint[] scripts, uint language, ScriptShaper shaper, FeatureSet user, bool rtl, bool vertical, uint[][] stages, SortedDictionary<int, (int Value, uint Mask)>[] into, out bool kern, out bool mark, out bool rtlm)
     {
         kern = false;
+        mark = false;
         rtlm = false;
         try
         {
@@ -386,6 +394,7 @@ internal sealed class ShapePlan
                 }
 
                 kern |= tag == Tag.Kern;
+                mark |= tag == Tag.Mark;
                 rtlm |= tag == Tag.Rtlm && found.Count > 0;
             }
         }

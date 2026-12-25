@@ -104,10 +104,16 @@ internal static class TextShaper
                 buffer = GlyphBuffer.Rent(end - start);
                 OtFace layout = face.Layout;
                 bool classes = layout.Gdef is { HasGlyphClasses: true };
+                bool spells = face.Aat is null && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance);
                 for (int k = start; k < end; k++)
                 {
                     int cp = codePoints[k];
                     int glyph = face.GetGlyphIndex(cp);
+                    if (glyph == 0 && spells && MarkOrder.AddSpelled(face, buffer, cp, clusters[k]))
+                    {
+                        continue;
+                    }
+
                     byte cls = classes ? (byte)layout.Gdef!.GlyphClass(glyph) : (Scripts.IsMark(cp) ? (byte)Gdef.ClassMark : (byte)Gdef.ClassBase);
                     buffer.Add(new GlyphInfo { Glyph = glyph, Cluster = clusters[k], CodePoint = cp, Class = cls });
                 }
@@ -230,6 +236,12 @@ internal static class TextShaper
             }
         }
 
+        // The shapers that keep the text's order take letters and marks in the form fonts expect them; the others have their own rules.
+        if (aat is null && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance))
+        {
+            MarkOrder.Apply(face, buffer, hebrewForms: script == Tag.Hebr && !plan.HasGposMark);
+        }
+
         ShapeScratch scratch = ShapeScratch.Current;
         ShapeContext? context = null;
         if (reorders)
@@ -274,6 +286,7 @@ internal static class TextShaper
         {
             if (engine is not null && st < plan.Gsub.Length && plan.Gsub[st].Length > 0)
             {
+                engine.WithinSyllable = shaper.StaysInSyllable(st);
                 engine.Run(plan.Gsub[st]);
             }
 
@@ -303,7 +316,8 @@ internal static class TextShaper
                 continue;
             }
 
-            buffer.Pos[i].XAdvance = face.GetAdvance(buffer[i].Glyph);
+            // A joiner takes no room, so a mark placed past it does not count its width.
+            buffer.Pos[i].XAdvance = buffer[i].CodePoint is 0x200C or 0x200D or 0x34F && IsOwnGlyph(face, in buffer[i]) ? 0 : face.GetAdvance(buffer[i].Glyph);
             if (vertical)
             {
                 // The pen moves down the column by the glyph's advance height (positive here, negated on output); vkrn and other

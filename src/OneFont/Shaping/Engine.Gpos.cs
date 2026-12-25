@@ -573,6 +573,10 @@ internal sealed partial class Engine
     private void Attach(int mark, int target, int dx, int dy)
     {
         ref GlyphPos p = ref _buf.Pos[mark];
+
+        // The anchors say where the mark goes: a placement an earlier lookup gave it no longer counts, one a later lookup gives does.
+        p.XOffset = 0;
+        p.YOffset = 0;
         p.AttachTo = target;
         p.AttachX = dx;
         p.AttachY = dy;

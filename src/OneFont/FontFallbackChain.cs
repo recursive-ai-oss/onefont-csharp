@@ -37,7 +37,10 @@ public sealed class FontFallbackChain
     /// <summary>Gets the faces in order of preference. <see cref="ShapedCluster.FaceIndex"/> indexes this list.</summary>
     public IReadOnlyList<FontFace> Faces => _faces;
 
-    /// <summary>Gets the index of the first face with a glyph for a character, or 0 when none has one.</summary>
+    /// <summary>
+    /// Gets the index of the first face with a glyph for a character. When none has one, the first face that can show it as the parts
+    /// of its canonical decomposition (an accented letter as letter and accent), and 0 when none can.
+    /// </summary>
     /// <param name="codePoint">The Unicode scalar value.</param>
     /// <returns>The face index.</returns>
     public int SelectFace(int codePoint)
@@ -45,6 +48,15 @@ public sealed class FontFallbackChain
         for (int k = 0; k < _faces.Length; k++)
         {
             if (_faces[k].Data.GetGlyphIndex(codePoint) != 0)
+            {
+                return k;
+            }
+        }
+
+        // Only after every face was asked for the character itself, so a later face that has it keeps it.
+        for (int k = 0; k < _faces.Length; k++)
+        {
+            if (_faces[k].Data.Aat is null && MarkOrder.CanSpell(_faces[k].Data, codePoint))
             {
                 return k;
             }

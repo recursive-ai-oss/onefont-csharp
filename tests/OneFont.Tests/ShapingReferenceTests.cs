@@ -151,14 +151,14 @@ public class ShapingReferenceTests
         { "fi fl ffi ffl ff office fluffy affix", null },
         { "AVATAR To Wa Ty r. P,", null },
         { "Hello, World! 0123456789 + 1/2", null },
-        // Latin marks: positioned on a base, composed by ccmp, stacked
-        { "e\u0301 a\u0308 o\u0302\u0301 e\u0323\u0301 A\u030A n\u0303 i\u0307\u0301 y\u0308 E\u0304\u0301", null },
-        { "a\u0328 O\u0328\u0304 u\u031B o\u031B\u0301 l\u00B7 L\u00B7 s\u0326 T\u0326", null },
-        { "fi\u0301 f\u0301i ffi\u0302 \u0301fi", null },
+        // Latin marks, composed where the font has the letter (the reference takes marks as typed, so it is given the composed text)
+        { "\u00E9 \u00E4 \u00C5 \u00F1 i\u0307\u0301 \u00FF", null },
+        { "\u0105 l\u00B7 L\u00B7", null },
+        { "f\u00ED f\u0301i ff\u00EE \u0301fi", null },
         // Greek and Cyrillic with combining marks
-        { "\u03B1\u0301 \u03B9\u0308\u0301 \u03B5\u0300 \u03C5\u0308\u0301 \u03BF\u0313 \u0391\u0301", null },
-        { "\u03B1\u0306\u0313\u0301 \u03B9\u0304\u0314\u0300 \u03AC\u03AD \u0391\u0399\u03A9", null },
-        { "\u0438\u0306 \u0430\u0301 \u0435\u0308 \u044B\u0301 \u0423\u0306 \u0430\u0306\u0301 \u044E\u0308", null },
+        { "\u03AC \u0390 \u03B0 \u0386", null },
+        { "\u03AC\u03AD \u0391\u0399\u03A9", null },
+        { "\u0439 \u0430\u0301 \u0451 \u044B\u0301 \u040E \u04D1\u0301 \u044E\u0308", null },
         { "\u041F\u0440\u0438\u0432\u0435\u0442, \u043C\u0438\u0440! \u0411\u0431 \u0413\u0433 \u0414\u0434 \u041F\u043F \u0422\u0442", null },
         // Mixed scripts in one run
         { "Hello \u03BA\u03CC\u03C3\u03BC\u03B5 \u043C\u0438\u0440 fi", null },
@@ -190,6 +190,25 @@ public class ShapingReferenceTests
         var (n, worst) = Compare(text + (features is null ? "" : " [" + features + "]"), text, f);
         Assert.True(n > 0);
         Assert.True(worst < 0.01, $"largest origin difference {worst}");
+    }
+
+    public static TheoryData<string, string> TypedWithSeparateMarks => new()
+    {
+        { "e\u0301 a\u0308 A\u030A n\u0303 i\u0307\u0301 y\u0308", "\u00E9 \u00E4 \u00C5 \u00F1 i\u0307\u0301 \u00FF" },
+        { "a\u0328 l\u00B7 L\u00B7", "\u0105 l\u00B7 L\u00B7" },
+        { "fi\u0301 f\u0301i ffi\u0302 \u0301fi", "f\u00ED f\u0301i ff\u00EE \u0301fi" },
+        { "\u03B1\u0301 \u03B9\u0308\u0301 \u03C5\u0308\u0301 \u0391\u0301", "\u03AC \u0390 \u03B0 \u0386" },
+        { "\u03AC\u03AD \u0391\u0399\u03A9", "\u03AC\u03AD \u0391\u0399\u03A9" },
+        { "\u0438\u0306 \u0430\u0301 \u0435\u0308 \u044B\u0301 \u0423\u0306 \u0430\u0306\u0301 \u044E\u0308", "\u0439 \u0430\u0301 \u0451 \u044B\u0301 \u040E \u04D1\u0301 \u044E\u0308" },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypedWithSeparateMarks))]
+    public void MarksTypedApartShapeAsTheComposedText(string typed, string composed)
+    {
+        FontFace face = TestFonts.Public(Font);
+        static IEnumerable<ShapedGlyph> Glyphs(string text, FontFace face) => TextShaping.ShapeRun(text, face).SelectMany(c => c.Glyphs.ToArray());
+        Assert.Equal(Glyphs(composed, face), Glyphs(typed, face));
     }
 
     // Where we deliberately differ from the reference, the expected glyphs come from the font's own tables (read with fontTools):

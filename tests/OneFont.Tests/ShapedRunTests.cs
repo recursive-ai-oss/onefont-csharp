@@ -35,6 +35,7 @@ public class ShapedRunTests
     {
         // The golden digests were made by the 1.0.0 build over the same corpus (fixed texts, seeded random text, every test face, four
         // settings, both directions, two fallback chains).
+        // Remade when shaping changed on purpose (mark order and composition, reordering, joiners), and when the corpus files did.
         string[] lines = [.. ShapingCorpus.Digests(FontsDir, ComplexDir,
             (t, f, rtl, o) => ShapingCorpus.Describe(TextShaping.ShapeRun(t, f, rtl, o)),
             (t, c, rtl, o) => ShapingCorpus.Describe(c.ShapeRun(t, rtl, o)))];

@@ -99,6 +99,10 @@ internal sealed class UseShaper : ScriptShaper
 
     public override bool Reorders => true;
 
+    // The Universal Shaping Engine and Myanmar documents apply the features before the last, presentation, group to one cluster at a
+    // time. Without that a virama a reordering left at the end of its cluster would subjoin the next cluster's consonant.
+    public override bool StaysInSyllable(int stage) => stage < Stages.Length - 1;
+
     public override uint[] ScriptTags(uint script) =>
         _v2 != 0 ? [_v2, _v1, Tag.Dflt, Tag.DfltLower, Tag.Latn] : [_v1, Tag.Dflt, Tag.DfltLower, Tag.Latn];
 
@@ -131,6 +135,19 @@ internal sealed class UseShaper : ScriptShaper
         if (cp is >= 0xFE00 and <= 0xFE0F or 0x034F)
         {
             return CatMark;
+        }
+
+        // The Tibetan rnam bcad (visarga) stands on its own: the Universal Shaping Engine specification overrides its syllabic
+        // category to Consonant_Dead, so text may start with it or have it after a tsheg without a dotted circle.
+        if (cp == 0x0F7F)
+        {
+            return CatOther;
+        }
+
+        // Microsoft's Myanmar document, "Well-formed Clusters": a digit other than zero can carry a syllable's marks.
+        if (cp is (>= 0x1041 and <= 0x1049) or (>= 0x1090 and <= 0x1099))
+        {
+            return CatGb;
         }
 
         switch (isc)
@@ -416,6 +433,28 @@ internal sealed class UseShaper : ScriptShaper
             if (info[s].Cat != CatOther && e - s > 1 || (e - s == 1 && info[s].Cat == CatRepha))
             {
                 Classes(info, s, e);
+
+                // Microsoft's Myanmar document reorders the cluster before any feature applies, so the lookups see the kinzi after
+                // its base and the pre-base vowel out of the way: a medial wa and the dot below that follows the vowel in the text
+                // are neighbors, and the virama of a kinzi does not stack the consonant after it.
+                if (_script == ShapedScript.Myanmar && e - s > 1 && e - s <= SyllableSupport.MaxReordered)
+                {
+                    Reorder(info, s, e, ctx.Face);
+                }
+
+                // The Khmer document reorders before the features too: a font's rule for a register shifter ahead of an above
+                // vowel needs the pre-base vowel typed between them out of the way.
+                if (_script == ShapedScript.Khmer && e - s > 1 && e - s <= SyllableSupport.MaxReordered)
+                {
+                    int dest = s;
+                    for (int i = s; i < e; i++)
+                    {
+                        if (info[i].Cat == CatPre)
+                        {
+                            SyllableSupport.MoveBefore(info, i, dest++);
+                        }
+                    }
+                }
             }
 
             s = e;
@@ -515,7 +554,7 @@ internal sealed class UseShaper : ScriptShaper
             }
         }
 
-        // The glyphs stay in logical order while the basic features run (their patterns expect it); the reordering comes after them.
+        // Outside Myanmar and Khmer's pre-base vowels the glyphs stay in logical order while the basic features run and are reordered after them.
     }
 
     public override void AfterStage(int stage, ShapeContext ctx)
@@ -558,14 +597,14 @@ internal sealed class UseShaper : ScriptShaper
             return;
         }
 
-        if (stage == StReorder)
+        if (stage == StReorder && _script != ShapedScript.Myanmar)
         {
             for (int s = 0; s < buffer.Count;)
             {
                 int e = SyllableSupport.SyllableEnd(buffer, s);
                 if (e - s > 1 && e - s <= SyllableSupport.MaxReordered)
                 {
-                    FinalReorder(info, s, e);
+                    Reorder(info, s, e, ctx.Face);
                 }
 
                 s = e;
@@ -573,7 +612,7 @@ internal sealed class UseShaper : ScriptShaper
         }
     }
 
-    private void FinalReorder(GlyphInfo[] info, int s, int e)
+    private void Reorder(GlyphInfo[] info, int s, int e, FontData face)
     {
         bool myanmar = _script == ShapedScript.Myanmar;
         if (myanmar)
@@ -615,10 +654,18 @@ internal sealed class UseShaper : ScriptShaper
 
         // Pre-base vowels and medials go to the start of the cluster, in their logical order. In Myanmar only the vowel goes to the
         // start; the medial ra goes just before the base, after the vowels (Microsoft's Myanmar document, "Reordering characters").
+        // Universal Shaping Engine document, reordering: a pre-base sign stops behind a halant that still shows, one no lookup made
+        // part of a conjunct or a subjoined form (Sinhala writes no conjunct without a zero width joiner). Khmer's coeng and Tai
+        // Tham's sakot only stack.
+        bool stops = !myanmar && _script != ShapedScript.Khmer;
         int dest = s;
         for (int i = s; i < e; i++)
         {
-            if (info[i].Cat == CatPre && !(myanmar && info[i].CodePoint == 0x103C))
+            if (stops && info[i].Cat == CatH && info[i].CodePoint != 0x1A60 && info[i].Glyph == face.GetGlyphIndex(info[i].CodePoint))
+            {
+                dest = i + 1;
+            }
+            else if (info[i].Cat == CatPre && !(myanmar && info[i].CodePoint == 0x103C))
             {
                 SyllableSupport.MoveBefore(info, i, dest);
                 dest++;
@@ -627,6 +674,21 @@ internal sealed class UseShaper : ScriptShaper
 
         if (myanmar)
         {
+            // "Anusvara (A) coming immediately after one or more below-base vowels (VBlw) will reorder immediately before them".
+            for (int i = s + 1; i < e; i++)
+            {
+                if (info[i].CodePoint is 0x1032 or 0x1036)
+                {
+                    int to = i;
+                    while (to > s && info[to - 1].CodePoint is 0x102F or 0x1030 or 0x1058 or 0x1059)
+                    {
+                        to--;
+                    }
+
+                    SyllableSupport.MoveBefore(info, i, to);
+                }
+            }
+
             for (int i = s; i < e; i++)
             {
                 if (info[i].Cat == CatPre && info[i].CodePoint == 0x103C)
