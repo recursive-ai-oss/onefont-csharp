@@ -230,9 +230,10 @@ internal static class TextShaper
             }
         }
 
-        if (aat is null && script == Tag.Hebr)
+        // The shapers that keep the text's order take letters and marks in the form fonts expect them; the others have their own rules.
+        if (aat is null && (shaper == GenericShaper.Instance || shaper == ArabicShaper.Instance))
         {
-            MarkOrder.Apply(face, buffer, compose: !plan.HasGposMark);
+            MarkOrder.Apply(face, buffer, hebrewForms: script == Tag.Hebr && !plan.HasGposMark);
         }
 
         ShapeScratch scratch = ShapeScratch.Current;

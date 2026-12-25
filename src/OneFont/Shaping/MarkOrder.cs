@@ -4,9 +4,9 @@ using OneFont.Unicode;
 namespace OneFont.Shaping;
 
 /// <summary>
-/// The order fonts expect the marks of a letter in, where it differs from the order text is typed or normalized in. Hebrew: the points
-/// go in the order the SBL Hebrew fonts and their successors look them up (the shin and sin dots, dagesh, rafe and holam ahead of the
-/// vowels), and in a font that does not position marks a letter takes its points into a presentation form. Only the marks between two
+/// The order and form fonts expect a letter and its marks in, where they differ from what was typed. Marks go in canonical order (UAX
+/// #15), a letter and a mark compose into one character the font has, Arabic marks follow UAX #53, and Hebrew points go in the order
+/// the Hebrew fonts look them up (the shin and sin dots, dagesh, rafe and holam ahead of the vowels). Only the marks between two
 /// characters of combining class 0 are looked at, and no more than <see cref="MaxMarks"/> of them, so the work is in proportion to
 /// the text.
 /// </summary>
@@ -15,13 +15,16 @@ internal static class MarkOrder
     // UAX #15 "Stream-Safe Text Format" allows 30 combining marks in a row; a longer row stays as typed.
     public const int MaxMarks = 32;
 
+    // A letter's own decomposition adds at most this many marks in front of the typed ones (Unicode's longest gives three).
+    private const int FromLetter = 4;
+
     /// <summary>
-    /// Orders the Hebrew marks of a run that GSUB will see. With <paramref name="compose"/> (the run is not positioned by a
-    /// <c>mark</c> feature) a letter also takes each point that nothing blocks into a presentation form the font has.
+    /// Orders and composes the marks of a run that GSUB will see. With <paramref name="hebrewForms"/> (a Hebrew run that no
+    /// <c>mark</c> feature positions) a letter also takes each point that nothing blocks into a presentation form the font has.
     /// </summary>
-    public static void Apply(FontData face, GlyphBuffer buffer, bool compose)
+    public static void Apply(FontData face, GlyphBuffer buffer, bool hebrewForms)
     {
-        Span<GlyphInfo> marks = stackalloc GlyphInfo[MaxMarks];
+        Span<GlyphInfo> marks = stackalloc GlyphInfo[FromLetter + MaxMarks];
         for (int i = 0; i < buffer.Count; i++)
         {
             if (CombiningClass(buffer[i].CodePoint) == 0)
@@ -29,53 +32,66 @@ internal static class MarkOrder
                 continue;
             }
 
-            int n = 0;
-            bool hebrew = false;
-            for (; i + n < buffer.Count && CombiningClass(buffer[i + n].CodePoint) is not 0; n++)
+            int n = 1;
+            while (i + n < buffer.Count && CombiningClass(buffer[i + n].CodePoint) != 0)
             {
-                int cp = buffer[i + n].CodePoint;
-                hebrew |= cp is (>= 0x0591 and <= 0x05C7) or 0xFB1E;
-                if (n < MaxMarks)
-                {
-                    marks[n] = buffer[i + n];
-                }
+                n++;
             }
 
-            if (!hebrew || n > MaxMarks)
+            if (n > MaxMarks)
             {
                 i += n - 1;
                 continue;
             }
 
-            Span<GlyphInfo> run = marks[..n];
-            bool changed = Hebrew(run, qamatsQatan: true);
             bool starter = i > 0;
             GlyphInfo letter = starter ? buffer[i - 1] : default;
-            if (compose && starter)
+
+            // A letter typed composed is taken apart, so that its own mark and the typed ones are ordered and composed together.
+            int own = starter ? Decompose(face, ref letter, marks[..FromLetter]) : 0;
+            Span<GlyphInfo> run = marks[(FromLetter - own)..(FromLetter + n)];
+            for (int k = 0; k < n; k++)
             {
-                // Canonical composition's blocking rule (UAX #15, D115), on the order above: a point joins the letter unless a mark
-                // that stays before it has the same or a later place.
-                int kept = 0;
-                int last = int.MinValue;
-                for (int k = 0; k < run.Length; k++)
+                marks[FromLetter + k] = buffer[i + k];
+            }
+
+            bool hebrew = false;
+            bool arabic = false;
+            foreach (GlyphInfo m in run)
+            {
+                hebrew |= m.CodePoint is (>= 0x0591 and <= 0x05C7) or 0xFB1E;
+                arabic |= m.CodePoint is (>= 0x0600 and <= 0x06FF) or (>= 0x0750 and <= 0x077F) or (>= 0x0870 and <= 0x08FF);
+            }
+
+            bool changed = hebrew ? Hebrew(run, qamatsQatan: true) : Sort(run, hebrew: false);
+            int count = run.Length;
+            if (starter)
+            {
+                count = Compose(face, ref letter, run, hebrew, hebrewForms);
+            }
+
+            if (count > n)
+            {
+                // The letter did not go back together: keep it as typed.
+                letter = buffer[i - 1];
+                run = marks.Slice(FromLetter, n);
+                for (int k = 0; k < n; k++)
                 {
-                    int key = Key(run[k].CodePoint, hebrew: true);
-                    if (last < key && Replace(face, ref letter, HebrewForm(letter.CodePoint, run[k].CodePoint)))
-                    {
-                        changed = true;
-                        if (face.Layout.Gdef is { HasGlyphClasses: true } gdef)
-                        {
-                            letter.Class = (byte)gdef.GlyphClass(letter.Glyph);
-                        }
-
-                        continue;
-                    }
-
-                    run[kept++] = run[k];
-                    last = key;
+                    run[k] = buffer[i + k];
                 }
 
-                run = run[..kept];
+                changed = hebrew ? Hebrew(run, qamatsQatan: true) : Sort(run, hebrew: false);
+                count = n;
+            }
+            else
+            {
+                changed |= count != n || (starter && letter.CodePoint != buffer[i - 1].CodePoint);
+                run = run[..count];
+            }
+
+            if (arabic)
+            {
+                changed |= AatMarks.ShaddaAndModifiersFirst(run);
             }
 
             if (changed)
@@ -93,26 +109,130 @@ internal static class MarkOrder
                     buffer[i - 1] = letter;
                 }
 
-                for (int k = 0; k < run.Length; k++)
+                for (int k = 0; k < count; k++)
                 {
                     run[k].Cluster = cluster;
                     buffer[i + k] = run[k];
                 }
 
-                for (int k = run.Length; k < n; k++)
+                for (int k = count; k < n; k++)
                 {
-                    buffer.RemoveAt(i + run.Length);
+                    buffer.RemoveAt(i + count);
                 }
             }
 
-            i += run.Length - 1;
+            i += count - 1;
         }
     }
 
+    // Canonical composition's blocking rule (UAX #15, D115), on the order given: a mark joins the letter unless a mark that stays
+    // before it has the same or a later place. Returns how many marks stay, moved to the front of the span.
+    private static int Compose(FontData face, ref GlyphInfo letter, Span<GlyphInfo> marks, bool hebrew, bool hebrewForms)
+    {
+        int kept = 0;
+        int last = int.MinValue;
+        for (int k = 0; k < marks.Length; k++)
+        {
+            int key = Key(marks[k].CodePoint, hebrew);
+            if (last < key)
+            {
+                int composed = Composite(letter.CodePoint, marks[k].CodePoint);
+                if (composed == 0 && hebrewForms)
+                {
+                    composed = HebrewForm(letter.CodePoint, marks[k].CodePoint);
+                }
+
+                if (Replace(face, ref letter, composed))
+                {
+                    SetClass(face, ref letter);
+                    continue;
+                }
+            }
+
+            marks[kept++] = marks[k];
+            last = key;
+        }
+
+        return kept;
+    }
+
+    // Replaces a composed letter by its base letter and writes its marks to the end of the span, if the font has all of them.
+    private static int Decompose(FontData face, ref GlyphInfo letter, Span<GlyphInfo> marks)
+    {
+        int count = 0;
+        GlyphInfo part = letter;
+        while (count < marks.Length && TryDecompose(part.CodePoint, out int first, out int second))
+        {
+            GlyphInfo mark = part;
+            if (!Replace(face, ref mark, second) || !Replace(face, ref part, first))
+            {
+                return 0;
+            }
+
+            SetClass(face, ref mark);
+            marks[marks.Length - ++count] = mark;
+        }
+
+        if (count > 0)
+        {
+            SetClass(face, ref part);
+            letter = part;
+        }
+
+        return count;
+    }
+
+    private static void SetClass(FontData face, ref GlyphInfo info) =>
+        info.Class = face.Layout.Gdef is { HasGlyphClasses: true } gdef ? (byte)gdef.GlyphClass(info.Glyph)
+            : Scripts.IsMark(info.CodePoint) ? (byte)Gdef.ClassMark : (byte)Gdef.ClassBase;
+
     public static int CombiningClass(int cp)
     {
-        uint i = (uint)(cp - MarkClassData.First);
-        return i < (uint)MarkClassData.CombiningClass.Length ? MarkClassData.CombiningClass[(int)i] : cp == 0xFB1E ? 26 : 0;
+        // U+0300 is the first combining mark.
+        if (cp < 0x300)
+        {
+            return 0;
+        }
+
+        int i = NormalizationData.ClassFirst.BinarySearch(cp);
+        i = i >= 0 ? i : ~i - 1;
+        return i >= 0 && cp <= NormalizationData.ClassLast[i] ? NormalizationData.ClassValue[i] : 0;
+    }
+
+    private static int Composite(int letter, int mark)
+    {
+        ReadOnlySpan<int> first = NormalizationData.PairFirst;
+        ReadOnlySpan<int> second = NormalizationData.PairSecond;
+        int lo = 0;
+        int hi = first.Length - 1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >> 1;
+            int order = first[mid] != letter ? first[mid].CompareTo(letter) : second[mid].CompareTo(mark);
+            if (order == 0)
+            {
+                return NormalizationData.PairComposed[mid];
+            }
+
+            if (order < 0)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+
+        return 0;
+    }
+
+    private static bool TryDecompose(int composed, out int letter, out int mark)
+    {
+        int i = composed < 0xC0 ? -1 : NormalizationData.Composite.BinarySearch(composed);
+        letter = i >= 0 ? NormalizationData.CompositeFirst[i] : 0;
+        mark = i >= 0 ? NormalizationData.CompositeSecond[i] : 0;
+        return i >= 0;
     }
 
     // The place of a point among the marks of one letter; 0 for an accent or other mark, which follows the points.

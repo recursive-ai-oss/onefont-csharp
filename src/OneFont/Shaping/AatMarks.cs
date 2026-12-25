@@ -20,20 +20,20 @@ internal static class AatMarks
         for (int i = 0; i + 1 < buffer.Count; i++)
         {
             int letter = buffer[i].CodePoint;
-            if (!IsHebrewOrArabicLetter(letter) || MarkOrder.CombiningClass(buffer[i + 1].CodePoint) == 0)
+            if (!IsHebrewOrArabicLetter(letter) || CombiningClass(buffer[i + 1].CodePoint) == 0)
             {
                 continue;
             }
 
             int n = 0;
-            while (n <= MaxMarks && i + 1 + n < buffer.Count && MarkOrder.CombiningClass(buffer[i + 1 + n].CodePoint) != 0)
+            while (n <= MaxMarks && i + 1 + n < buffer.Count && CombiningClass(buffer[i + 1 + n].CodePoint) != 0)
             {
                 n++;
             }
 
             if (n > MaxMarks)
             {
-                while (i + 1 < buffer.Count && MarkOrder.CombiningClass(buffer[i + 1].CodePoint) != 0)
+                while (i + 1 < buffer.Count && CombiningClass(buffer[i + 1].CodePoint) != 0)
                 {
                     i++;
                 }
@@ -71,6 +71,9 @@ internal static class AatMarks
         }
     }
 
+    // Only the marks of the Hebrew to N'Ko blocks and Arabic's extensions are moved here, whatever else follows a letter.
+    private static int CombiningClass(int cp) => cp is (>= 0x0590 and <= 0x08FF) or 0xFB1E ? MarkOrder.CombiningClass(cp) : 0;
+
     private static bool IsHebrewOrArabicLetter(int cp) =>
         cp is (>= 0x0590 and <= 0x06FF) or (>= 0x0750 and <= 0x077F) or (>= 0x0870 and <= 0x08FF) or (>= 0xFB1D and <= 0xFDFF) or (>= 0xFE70 and <= 0xFEFF)
         && CharUnicodeInfo.GetUnicodeCategory(cp) <= UnicodeCategory.OtherLetter;
@@ -107,7 +110,7 @@ internal static class AatMarks
         for (int k = 0; k < marks.Length; k++)
         {
             int form = ArabicForm(letter.CodePoint, marks[k].CodePoint);
-            if (form == 0 || (k > 0 && MarkOrder.CombiningClass(marks[k - 1].CodePoint) == MarkOrder.CombiningClass(marks[k].CodePoint)))
+            if (form == 0 || (k > 0 && CombiningClass(marks[k - 1].CodePoint) == CombiningClass(marks[k].CodePoint)))
             {
                 continue;
             }
@@ -124,11 +127,17 @@ internal static class AatMarks
             break;
         }
 
-        // UAX #53: shadda first; then the modifier combining marks that begin the run of class 220, and of class 230, ahead of it.
+        return ShaddaAndModifiersFirst(marks) | changed;
+    }
+
+    /// <summary>UAX #53 on marks in canonical order: shadda first; then the modifier combining marks that begin the run of class 220, and of class 230, ahead of it.</summary>
+    public static bool ShaddaAndModifiersFirst(Span<GlyphInfo> marks)
+    {
+        bool changed = false;
         int shadda = 0;
         for (int k = 0; k < marks.Length; k++)
         {
-            if (MarkOrder.CombiningClass(marks[k].CodePoint) == 33)
+            if (CombiningClass(marks[k].CodePoint) == 33)
             {
                 changed |= MarkOrder.Move(marks, k, shadda++);
             }
@@ -138,12 +147,12 @@ internal static class AatMarks
         for (int ccc = 220; ccc <= 230; ccc += 10)
         {
             int k = 0;
-            while (k < marks.Length && MarkOrder.CombiningClass(marks[k].CodePoint) != ccc)
+            while (k < marks.Length && CombiningClass(marks[k].CodePoint) != ccc)
             {
                 k++;
             }
 
-            while (k < marks.Length && MarkOrder.CombiningClass(marks[k].CodePoint) == ccc && IsModifierMark(marks[k].CodePoint))
+            while (k < marks.Length && CombiningClass(marks[k].CodePoint) == ccc && IsModifierMark(marks[k].CodePoint))
             {
                 changed |= MarkOrder.Move(marks, k++, front++);
             }
